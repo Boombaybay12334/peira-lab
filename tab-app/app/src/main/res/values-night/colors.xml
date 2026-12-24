@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dusk -->
+<resources>
+    <color name="ground">#1b120d</color>
+    <color name="raised">#261a13</color>
+    <color name="line">#3d2c21</color>
+    <color name="text">#f1e4ce</color>
+    <color name="quiet">#c3ae92</color>
+    <color name="accent">#e8a063</color>
+    <color name="button">#f1d5a6</color>
+    <color name="button_text">#1b100b</color>
+</resources>

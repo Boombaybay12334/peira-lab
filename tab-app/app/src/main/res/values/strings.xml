@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Peira Lab</string>
+    <string name="share_label">Keep in Peira Lab</string>
+    <string name="keep_label">Keep</string>
+    <string name="tile_label">Peira</string>
+    <string name="welcome_text">Take a screenshot when something hits you, and keep reading. It goes to your laptop.</string>
+    <string name="welcome_how">On your laptop, open Peira Lab and choose to pair a tab. Then scan the code it shows.</string>
+    <string name="scan">Scan the code</string>
+    <string name="photos_title">Photo access</string>
+    <string name="allow_photos">Allow photos and notifications</string>
+    <string name="open_setting">Open the setting</string>
+    <string name="battery_title">So it keeps working</string>
+    <string name="battery_text">Set battery use for Peira Lab to Unrestricted. On Samsung, also add it to Never sleeping apps.</string>
+    <string name="battery_button">Open battery settings</string>
+    <string name="recent_title">Recently</string>
+    <string name="nothing_yet">Nothing yet. Screenshots from your reading apps will show here.</string>
+    <string name="apps_title">Reading apps</string>
+    <string name="send_all">Send screenshots from every app</string>
+    <string name="check">Check setup</string>
+    <string name="unpair">Unpair</string>
+</resources>

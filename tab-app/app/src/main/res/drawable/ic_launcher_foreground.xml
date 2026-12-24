@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a small lamp glowing over a winding path -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M54,18a22,22 0,1 1,-0.1 0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="40"
+                android:gradientRadius="22"
+                android:type="radial">
+                <item
+                    android:color="#CCE8A063"
+                    android:offset="0" />
+                <item
+                    android:color="#00E8A063"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#F1D5A6"
+        android:pathData="M54,33a7,7 0,1 1,-0.1 0z" />
+    <path
+        android:pathData="M38,84C40,74 70,74 66,66C62,60 48,62 54,55"
+        android:strokeColor="#F1E4CE"
+        android:strokeLineCap="round"
+        android:strokeWidth="5" />
+</vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain HTTP is allowed because the laptop is reached by its address on the home Wi-Fi, where no
+  certificate can exist, and addresses cannot be listed here in advance. Every body is already
+  encrypted and authenticated with AES-256-GCM using the key from the pairing code, and the app
+  talks to nothing else.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -96,6 +96,19 @@ class Catcher:
             self._mark_seen(sha)  # last: if the computer stops before this line, the picture is simply taken in again
             return out
 
+    def words_kept(self, text: str, app: str | None = None, taken: datetime | None = None) -> dict:
+        """Words sent without a picture (selected text on the tab)."""
+        taken = taken or now()
+        with self.busy:
+            m = match(self.lab, text, self.last_place(taken))
+            if m and (m.sure or m.coverage > 0.85 and m.shared >= 4):
+                d = self.lib.get(m.doc); t = self.lab.trail_for(m.doc, d["title"], "book")["slug"]
+                e = self.lab.add(t, "kept", {"type": "pdf", "doc": m.doc, "title": d["title"], "page": m.page, "app": app, "from": "tab"}, ts=taken, text=text, marks=[" ".join(text.split())[:600]], confidence=m.coverage)
+                return {"placed": True, "title": d["title"], "page": m.page, "event": e["id"]}
+            t = self.lab.trail_for("loose", "Loose pages", "topic")["slug"]
+            e = self.lab.add(t, "kept", {"type": "note", "title": f"From {app}" if app else "From the tab", "app": app, "from": "tab"}, ts=taken, text=text)
+            return {"placed": True, "title": "Loose pages", "page": None, "event": e["id"]}
+
     def last_place(self, t: datetime) -> tuple[str, int] | None:
         for e in self.lab.events(since=t - NEAR, until=t + timedelta(minutes=2), newest=True, limit=40):
             s = e["source"]
