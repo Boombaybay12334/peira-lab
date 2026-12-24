@@ -42,7 +42,7 @@ class Lab:
         self.on_event: list[Callable[[dict], None]] = []
         fresh = not (self.root / ".lab/index.db").exists()
         self._open_db()
-        if fresh or self.db.execute("select v from meta where k='schema'").fetchone() != ("1",):
+        if fresh or self.db.execute("select v from meta where k='schema'").fetchone() != ("2",):
             self.rebuild()
 
     # ---- telling the interface
@@ -78,7 +78,7 @@ class Lab:
                 for t in self.trail_slugs():
                     for e in self._read_events(t):
                         self._index(e)
-                self.db.execute("insert or replace into meta values('schema','1')")
+                self.db.execute("insert or replace into meta values('schema','2')")
                 self.db.execute("commit")
             except BaseException:
                 self.db.execute("rollback"); raise
@@ -91,12 +91,13 @@ class Lab:
 
     def _index(self, e: dict):
         s = e.get("source") or {}
-        self.db.execute("insert or replace into events values(?,?,?,?,?,?,?)",
+        self.db.execute("insert into events values(?,?,?,?,?,?,?) on conflict(id) do update set ts=excluded.ts,trail=excluded.trail,kind=excluded.kind,doc=excluded.doc,page=excluded.page,j=excluded.j",
                         (e["id"], when(e["ts"]).astimezone().isoformat(), e["trail"], e["kind"], s.get("doc"), s.get("page"),
                          json.dumps(e, ensure_ascii=False)))
-        self.db.execute("delete from events_fts where id=?", (e["id"],))
+        row = self.db.execute("select rowid from events where id=?", (e["id"],)).fetchone()[0]  # both tables share row numbers, so finding one finds the other
+        self.db.execute("delete from events_fts where rowid=?", (row,))
         if e["kind"] != "read" or e.get("text"):
-            self.db.execute("insert into events_fts(id,t) values(?,?)", (e["id"], self.searchable(e)))
+            self.db.execute("insert into events_fts(rowid,id,t) values(?,?,?)", (row, e["id"], self.searchable(e)))
         self.db.execute("delete from vecs where k=?", ("e:" + e["id"],))
 
     # ---- trails
@@ -223,7 +224,7 @@ class Lab:
         for p in [e.get("capture"), *(e.get("files") or [])]:
             if p and self.inside(p).exists():
                 self.inside(p).unlink()
-        for q in ("delete from events where id=?", "delete from events_fts where id=?"):
+        for q in ("delete from events_fts where rowid=(select rowid from events where id=?)", "delete from events where id=?"):
             self.db.execute(q, (e["id"],))
         self.db.execute("delete from vecs where k=?", ("e:" + e["id"],))
 

@@ -67,6 +67,7 @@ function Form({ settings, set }: { settings: S; set: (s: S) => void }) {
   const [qr, setQr] = useState<{ qr_svg: string; address: string; expires: string | number } | null>(null);
   const [code, setCode] = useState("");
   const [backup, setBackup] = useState("");
+  const [fetching, setFetching] = useState(false);
   const { hash } = useLocation();
 
   useEffect(() => {
@@ -144,9 +145,9 @@ function Form({ settings, set }: { settings: S; set: (s: S) => void }) {
             <img alt="Pairing code for the tab" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.qr_svg)}`} />
             <ol>
               <li>Put the tab and this laptop on the same Wi-Fi.</li>
-              <li>Open the Peira app on the tab and choose Pair.</li>
-              <li>Point the tab's camera at this code. It works once.</li>
-              <li className="quiet">This laptop is at {qr.address}.</li>
+              <li>Open the Peira app on the tab and choose Scan the code.</li>
+              <li>Point the tab's camera at this code. It is the key to your Lab, so don't share a picture of it.</li>
+              <li className="quiet">This laptop is at {qr.address}. If the tab can't reach it, the laptop's firewall is in the way. On Arch and CachyOS: <code>sudo ufw allow from 192.168.0.0/16 to any port 4778 proto tcp</code></li>
             </ol>
           </div>
         )}
@@ -172,6 +173,11 @@ function Form({ settings, set }: { settings: S; set: (s: S) => void }) {
           help={`Finds things said in other words. It runs on this laptop.${state?.meaning_status ? ` ${MEANING[state.meaning_status]}` : ""}`}
         />
         <Toggle label="Check-ins" checked={settings.check_ins} onChange={(check_ins) => save({ check_ins })} help="Now and then, Home asks whether you can still explain something you kept. No score is kept of you." />
+        {settings.meaning_search && state?.meaning_status === "needs download" && (
+          <button className="button" disabled={fetching} onClick={() => { setFetching(true); api.downloadMeaning().then(() => { say("Search by meaning is getting ready"); refresh(); }, fail).finally(() => setFetching(false)); }}>
+            {fetching ? "Downloading, a minute or two" : "Download the search model, about 70 MB"}
+          </button>
+        )}
       </section>
 
       <section id="agent">

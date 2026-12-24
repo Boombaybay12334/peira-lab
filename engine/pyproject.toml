@@ -4,11 +4,10 @@ version = "0.9.0"
 description = "Read, watch and code without stopping to save anything."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
 dependencies = [
-  "fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9", "sse-starlette>=2.1",
+  "fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9",
   "pypdfium2>=4.30", "pillow>=10.4", "numpy>=1.26", "opencv-python-headless>=4.10",
-  "watchfiles>=0.24", "cryptography>=43", "segno>=1.6", "zeroconf>=0.136",
+  "cryptography>=43", "segno>=1.6", "zeroconf>=0.136",
   "jupyter-client>=8.6", "ipykernel>=6.29",
 ]
 [project.optional-dependencies]

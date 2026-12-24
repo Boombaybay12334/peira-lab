@@ -1,6 +1,6 @@
 """Finding things by half-remembering them: words, meaning, and what the person has touched before."""
 from __future__ import annotations
-import html, re, threading, time
+import html, json, re, threading, time
 from datetime import datetime
 import numpy as np
 from .library import Library
@@ -26,6 +26,7 @@ class Meaning:
             from fastembed import TextEmbedding
         except ImportError:
             self.status = "needs download"; return False
+        if not download and not self.cache().exists(): self.status = "needs download"; return False
         try:
             self.model = TextEmbedding(MODEL, cache_dir=str(self.cache()), threads=2, local_files_only=not download)
             return True
@@ -95,19 +96,19 @@ class Search:
             give(k, r, 1.15, "meaning")
         if self.meaning.model is not None: layers.append("meaning")
         # What was touched before comes first; a kept moment also stands in for its page.
-        kept: dict[tuple, list[dict]] = {}; quiet = set()  # a whole transcript must not hide the moment inside it
-        for e in self.lab.events():
-            s = e["source"]
-            if e.get("transcript"): quiet.add(e["id"])
-            if s.get("doc") and s.get("page"):
-                for p in range(*(lambda a, b: (a, min(b, a + 200) + 1))(*(s.get("pages") or [s["page"], s["page"]]))): kept.setdefault((s["doc"], p), []).append(e)
+        kept: dict[tuple, list[tuple]] = {}; quiet = set()  # a whole transcript must not hide the moment inside it
+        for id, kind, doc, page, pages, whole in db.execute("select id,kind,doc,page,json_extract(j,'$.source.pages'),json_extract(j,'$.transcript') from events order by ts"):
+            if whole: quiet.add(id)
+            if doc and page:
+                a, b = json.loads(pages) if pages else (page, page)
+                for p in range(a, min(b, a + 200) + 1): kept.setdefault((doc, p), []).append((id, kind))
         out: dict[str, float] = {}
         for k, s in score.items():
             if k.startswith("p:"):
                 _, d, n = k.split(":"); es = kept.get((d, int(n)), [])
-                own = next((e for e in reversed(es) if e["kind"] == "kept"), None)
+                own = next((i for i, kind in reversed(es) if kind == "kept"), None)
                 if own:
-                    kk = "e:" + own["id"]; out[kk] = max(out.get(kk, 0), s * 1.6, ) + (score.get(kk, 0) * 0.5 if kk in score else 0)
+                    kk = "e:" + own; out[kk] = max(out.get(kk, 0), s * 1.6, ) + (score.get(kk, 0) * 0.5 if kk in score else 0)
                     why.setdefault(kk, []); why[kk] = list(dict.fromkeys(["you kept this", *why[kk], *why[k]])); continue
                 if es: s *= 1.35; why[k].insert(0, "you read this")
                 out[k] = max(out.get(k, 0), s)

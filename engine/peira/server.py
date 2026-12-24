@@ -93,6 +93,7 @@ def make_app(eng: Engine) -> FastAPI:
             r = RedirectResponse("/", 303); r.set_cookie("peira_token", eng.token, httponly=True, samesite="strict", max_age=400 * 86400); return r
         owner = same(req.cookies.get("peira_token"), eng.token) or same(head, eng.token)
         if path == "/api/pair/extension/claim": pass
+        elif ext and req.method == "GET" and path == "/api/settings": return JSONResponse({"theme": lab.settings["theme"]})
         elif ext:
             if not (path in ("/api/keep/web", "/api/keep/video", "/api/read/web", "/api/sites", "/api/state") or path.startswith("/api/events/") and req.method == "PATCH"): return JSONResponse({"detail": "The extension can't do that."}, 403)
             eng.ext["last_seen"] = iso()

@@ -86,7 +86,7 @@ export const api = {
   trails: () => get<Trail[]>("/api/trails"),
   createTrail: (title: string, kind: TrailKind) => post<Trail>("/api/trails", { title, kind }),
   updateTrail: (slug: string, change: { title?: string; kind?: TrailKind }) => patch<Trail>(`/api/trails/${e(slug)}`, change),
-  deleteTrail: (slug: string) => del<void>(`/api/trails/${e(slug)}`),
+  deleteTrail: (slug: string, keepalive = false) => del<void>(`/api/trails/${e(slug)}`, { keepalive }),
   trail: (slug: string) => get<TrailDetail>(`/api/trails/${e(slug)}`),
   exportTrail: (slug: string) => post<{ path: string; markdown: string }>(`/api/trails/${e(slug)}/export`),
   uploadCaptions: (slug: string, file: File, source?: string) =>
@@ -156,6 +156,7 @@ export const api = {
   },
   instrumentData: (name: string, params: unknown) => post<unknown>(`/api/instruments/${e(name)}/data`, { params }),
 
+  downloadMeaning: () => post<{ ok: boolean }>("/api/meaning/download"),
   settings: () => get<Settings>("/api/settings"),
   saveSettings: (s: Settings) => put<Settings>("/api/settings", s),
   pairTab: () => post<{ qr_svg: string; address: string; expires: string | number }>("/api/pair/tab"),

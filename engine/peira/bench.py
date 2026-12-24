@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio, base64, json, os, re, shutil, sys, time
 from pathlib import Path
+import tempfile
 from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import AsyncKernelManager
 from .code import keep_run, tidy, trivial
@@ -101,7 +102,7 @@ class Benches:
         d = self.dir(slug); py = self.meta(d)["python"] or sys.executable
         p = await asyncio.create_subprocess_exec(py, "-c", "import ipykernel", stdout=-3, stderr=-3)
         if await p.wait(): raise ValueError(f"This Python can't run cells yet. In a terminal: {py} -m pip install ipykernel")
-        km = AsyncKernelManager(); km._kernel_spec = KernelSpec(argv=[py, "-m", "ipykernel_launcher", "-f", "{connection_file}"], display_name="peira", language="python")
+        km = AsyncKernelManager(transport="ipc", ip=os.path.join(tempfile.mkdtemp(prefix="peira-"), "k")); km._kernel_spec = KernelSpec(argv=[py, "-m", "ipykernel_launcher", "-f", "{connection_file}"], display_name="peira", language="python")
         metrics = d / "metrics.jsonl"; metrics.touch()
         env = {**os.environ, "PEIRA_METRICS": str(metrics), "PYTHONPATH": os.pathsep.join(x for x in (str(HELPER), os.environ.get("PYTHONPATH")) if x)}
         await km.start_kernel(cwd=str(d), env=env)

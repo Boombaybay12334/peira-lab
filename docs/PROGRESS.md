@@ -1,21 +1,20 @@
 # Progress
 
-For whoever picks this up next. `docs/CONTRACT.md` is the source of truth for how the parts talk.
+`docs/CONTRACT.md` is the source of truth for how the parts talk.
 
-## Done
-- Engine modules, server, tab link, agent door, command line, three built-in instruments
-- Tab app code (`tab-app/`), browser extension (`extension/`)
-- First test suite (`engine/tests`): `cd engine && .venv/bin/python -m pytest -q`
+## Done and tested here
+- Engine, tab link, agent door, command line, three instruments: 34 tests, including being killed over and over while taking pictures in
+- Interface on the real engine in a real browser (`ui/tests/real.mjs`)
+- Extension on the real engine (`extension/e2e/reallab.mjs`)
+- Tab app: built and unit-tested by GitHub Actions
+- Speed with 15,000 moments: search under 0.1 s, keeping under 10 ms, index rebuilt in about a second
 
-## In progress
-- Four failing tests: a stranger's page matching a book, pictures lost when killed mid-way, search order for transcripts, shared crypto vectors
-- Interface (`ui/`), built by a helper; output goes to `engine/peira/web`
+## Needs a person and real devices
+- The tab app on a real tab, and what the tab really names its screenshots
+- Extension on real course sites (site rules are best guesses)
+- Search by meaning with the real model (couldn't be downloaded where this was built)
+- `install.sh` on a real laptop
 
-## Next
-1. Tab app build green on GitHub Actions
-2. Interface and extension against the real engine, end to end, with screenshots looked at
-3. Engine CI workflow, README, LICENSE, CLAUDE.md, install steps; UI bundled in the wheel
-4. Release zip of the extension, APK, final honest report
-
-## Not verified
-Real tab screenshots, the app on a real tab, real course sites, the meaning model download.
+## Open
+- A stable signing key for the tab app, so updates install over the old one
+- A licence, if the project is meant to be used by others

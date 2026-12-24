@@ -1,0 +1,32 @@
+name: lab
+on:
+  push: { branches: [main], tags: ["v*"], paths-ignore: ["tab-app/**", "**.md"] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng ffmpeg
+      - run: cd engine && uv venv --python 3.13 && uv pip install -e ".[agent,dev]"
+      - run: cd engine && .venv/bin/python -m pytest -q
+      - run: cd ui && npm ci && npm run build && npx vitest run
+      - run: cd extension && npm ci && npx tsc --noEmit && npm test && npm run build
+      - run: cd ui && node tests/real.mjs
+        env: { SHOTS: "${{ runner.temp }}/shots" }
+      - run: cd extension && node e2e/reallab.mjs
+      - run: cd engine && uv build --wheel && unzip -l dist/*.whl | grep -q "peira/web/index.html" && unzip -l dist/*.whl | grep -q "peira/instruments/map/index.js"
+      - name: The wheel works on its own
+        run: |
+          uv venv /tmp/clean --python 3.13 && uv pip install --python /tmp/clean/bin/python engine/dist/*.whl && cd /tmp
+          PEIRA_HOME=/tmp/L PEIRA_PORT=4795 /tmp/clean/bin/peira start --quiet & sleep 8
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "X-Peira-Token: $(cat /tmp/L/.lab/token)" http://127.0.0.1:4795/api/state)" = 200
+          curl -s -H "X-Peira-Token: $(cat /tmp/L/.lab/token)" http://127.0.0.1:4795/ | grep -q "<div id=\"root\""
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lab, path: "engine/dist/*.whl\nextension/dist/*.zip\n${{ runner.temp }}/shots/*.png" }

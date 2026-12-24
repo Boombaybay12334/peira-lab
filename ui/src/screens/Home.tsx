@@ -9,13 +9,13 @@ import type { LabEvent, Trail } from "../types";
 
 export function Home() {
   useTitle("");
-  const { state } = useLab();
+  const { state, hidden } = useLab();
   const trails = useLoad(() => api.trails(), [], ["trail", "event"]);
   return (
     <div className="page home">
       <Resource res={trails}>
         {(list) => {
-          const sorted = [...list].sort((a, b) => b.updated.localeCompare(a.updated));
+          const sorted = list.filter((t) => !hidden.has(t.slug)).sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
           const [latest, ...rest] = sorted;
           return latest ? (
             <>

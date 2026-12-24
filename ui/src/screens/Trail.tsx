@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { captionFiles, Moment } from "../components/Moment";
 import { MomentPanel } from "../components/MomentPanel";
@@ -18,7 +18,8 @@ export function TrailScreen() {
 
 function TrailView({ data, reload }: { data: TrailDetail; reload: () => void }) {
   const { trail } = data;
-  const { fail, say, hidden } = useLab();
+  const { fail, say, hidden, removeSoon } = useLab();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const openId = params.get("m");
   const trails = useLoad(() => api.trails(), [], ["trail"]);
@@ -92,7 +93,18 @@ function TrailView({ data, reload }: { data: TrailDetail; reload: () => void }) 
           )}
           <p className="quiet">
             {capital(trail.kind)}. {plural(events.length, "moment")} over {plural(data.sessions.length, "sitting")}.{" "}
-            <button className="link" onClick={() => setRenaming(true)}>Rename</button>
+            <button className="link" onClick={() => setRenaming(true)}>Rename</button>{" "}
+            <button
+              className="link"
+              onClick={() => {
+                removeSoon(trail.slug, `“${trail.title}” deleted, with its ${plural(events.length, "moment")}`, async (keepalive) => {
+                  await api.deleteTrail(trail.slug, keepalive);
+                });
+                navigate("/");
+              }}
+            >
+              Delete
+            </button>
           </p>
         </div>
         <button className="button" onClick={exportDraft} disabled={making || !events.length}>

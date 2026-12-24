@@ -79,6 +79,7 @@ def doctor(a, quiet=False):
     if t: rows.append(("eng" in subprocess.run([t, "--list-langs"], capture_output=True, text=True).stdout, "English for Tesseract", "sudo pacman -S tesseract-data-eng"))
     rows += [(shutil.disk_usage(home() if home().exists() else Path.home()).free > 2e9, "2 GB of free disk space", "Free some space"), (alive(), "The Lab is running", "peira start")]
     rows.append((iu.find_spec("fastembed") is not None, "Search by meaning (optional)", "uv tool install 'peira-lab[all]'"))
+    if shutil.which("ufw"): rows.append((False, "A firewall (ufw) is installed. If the tab can't find the laptop, let your home network in", "sudo ufw allow from 192.168.0.0/16 to any port 4778 proto tcp"))
     for ok, what, fix in rows:
         if not ok or not quiet: print(("  ok   " if ok else "  ->   ") + what + ("" if ok else f": {fix}"))
 
