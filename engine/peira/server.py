@@ -1,0 +1,402 @@
+"""The engine's address on this laptop: 127.0.0.1:4777. Everything needs the token."""
+from __future__ import annotations
+import asyncio, hmac, io, json, secrets, shutil, tarfile, tempfile, time
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool as pool
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from . import __version__, export as exporter
+from .asks import Asks
+from .bench import Benches
+from .catcher import PICTURES, Catcher
+from .config import iso, now, read_json, token as get_token, write_atomic
+from .instruments import Instruments
+from .keep import Keeper
+from .library import Library
+from .review import Review
+from .search import Meaning, Search
+from .store import Lab, NotFound, when
+from .tablink import TabLink
+
+PORT = 4777
+WEB = Path(__file__).parent / "web"
+CSP = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+       "connect-src 'self'; worker-src 'self' blob:; frame-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def backup(lab: Lab, why: str = "manual") -> Path:
+    """Everything except the index, which can be rebuilt, and earlier backups."""
+    d = lab.root.parent / f"{lab.root.name}-backups"; d.mkdir(exist_ok=True)
+    f = d / f"{now():%Y%m%d-%H%M%S}-{why}.tar.gz"; tmp = f.with_suffix(".part")
+    with lab.lock, tarfile.open(tmp, "w:gz", compresslevel=3) as t:
+        t.add(lab.root, arcname=lab.root.name, filter=lambda i: None if "/.lab/index.db" in i.name or "/.lab/model" in i.name else i)
+    tmp.rename(f); f.chmod(0o600)
+    for old in sorted(d.glob("*-auto.tar.gz"))[:-8]: old.unlink()
+    return f
+
+
+class Engine:
+    def __init__(self, root: Path | None = None, port: int = PORT, tab_port: int | None = None):
+        self.lab = Lab(root); self.port = port; self.token = get_token(self.lab.root); self.lib = Library(self.lab)
+        self.catcher = Catcher(self.lab, self.lib); self.keeper = Keeper(self.lab, self.lib); self.meaning = Meaning(self.lab, self.lib)
+        self.search = Search(self.lab, self.lib, self.meaning); self.benches = Benches(self.lab, self.lib); self.instruments = Instruments(self.lab)
+        self.review = Review(self.lab); self.asks = Asks(self.lab); self.tab = TabLink(self.lab, self.catcher, **({"port": tab_port} if tab_port else {}))
+        self.ext_file = self.lab.root / ".lab/extension.json"; self.ext = read_json(self.ext_file, {}); self.claim: dict | None = None
+
+    def up(self):
+        self.waiting(); self.lib.start(); self.catcher.watch(); self.meaning.start(); self.tab.start()
+        d = self.lab.root.parent / f"{self.lab.root.name}-backups"; last = max((p.stat().st_mtime for p in d.glob("*.tar.gz")), default=0) if d.exists() else 0
+        if self.lab.trail_slugs() and time.time() - last > 7 * 86400: backup(self.lab, "auto")
+
+    def waiting(self):
+        """Runs made with `peira run` while the Lab was off."""
+        from .code import keep_run
+        for f in sorted((self.lab.root / ".lab/waiting").glob("*.json")):
+            b = read_json(f, None)
+            if b: keep_run(self.lab, self.lab.trail_for(f"project:{b['project_path']}", b["project"], "project")["slug"], b["key"], b["source"], b["output"], b["error"], b["seconds"], title=b["title"], where=b["where"])
+            f.unlink(missing_ok=True)
+
+    async def down(self):
+        self.catcher.stop(); self.lib.stop(); self.meaning._stop = True; self.meaning.wake.set(); self.tab.stop(); await self.benches.close()
+
+    def state(self) -> dict:
+        import shutil as sh
+        ok = bool(sh.which("tesseract"))
+        return {"version": __version__, "library": len(self.lib.docs), "trails": len(self.lab.trail_slugs()), "tray": len(self.catcher.tray()), "meaning_search": self.meaning.status == "ready",
+                "meaning_status": self.meaning.status, "tab": self.tab.state(), "extension": {"paired": bool(self.ext.get("token")), "last_seen": self.ext.get("last_seen")},
+                "screenshots_dir": self.lab.settings["screenshots_dir"], "skipped_today": self.catcher.skipped.get(f"{now():%Y-%m-%d}", 0), "agent": self.lab.settings["agent"],
+                "reader_ok": ok, "reader_help": "" if ok else "Pictures can't be read yet. In a terminal: sudo pacman -S tesseract tesseract-data-eng"}
+
+
+def make_app(eng: Engine) -> FastAPI:
+    lab, lib = eng.lab, eng.lib
+
+    @asynccontextmanager
+    async def life(app):
+        await pool(eng.up); yield; await eng.down()
+    app = FastAPI(title="Peira Lab", lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+    hosts = {f"127.0.0.1:{eng.port}", f"localhost:{eng.port}"}
+    same = lambda a, b: bool(a and b) and hmac.compare_digest(a.encode(), b.encode())
+
+    @app.middleware("http")
+    async def door(req: Request, go):
+        if req.headers.get("host") not in hosts: return JSONResponse({"detail": "The Lab only answers to this computer."}, 403)
+        origin = req.headers.get("origin"); path = req.url.path; head = req.headers.get("x-peira-token")
+        ext = same(head, eng.ext.get("token"))
+        if origin and origin not in {f"http://{h}" for h in hosts} and not origin.startswith(("chrome-extension://", "moz-extension://")): return JSONResponse({"detail": "Websites can't talk to the Lab."}, 403)
+        if path == "/" and (t := req.query_params.get("token")) and same(t, eng.token):
+            r = RedirectResponse("/", 303); r.set_cookie("peira_token", eng.token, httponly=True, samesite="strict", max_age=400 * 86400); return r
+        owner = same(req.cookies.get("peira_token"), eng.token) or same(head, eng.token)
+        if path == "/api/pair/extension/claim": pass
+        elif ext:
+            if not (path in ("/api/keep/web", "/api/keep/video", "/api/read/web", "/api/sites", "/api/state") or path.startswith("/api/events/") and req.method == "PATCH"): return JSONResponse({"detail": "The extension can't do that."}, 403)
+            eng.ext["last_seen"] = iso()
+        elif not owner:
+            if path.startswith(("/api", "/instruments")): return JSONResponse({"detail": "Open the Lab with: peira open"}, 401)
+            if path == "/": return Response("<!doctype html><meta charset=utf-8><title>Peira Lab</title><body style='background:#1b120d;color:#f1e4ce;font:20px serif;display:grid;place-items:center;height:90vh'><p>Open the Lab from a terminal with <b>peira open</b>, once. After that this page remembers you.</p>", 401, media_type="text/html")
+        r = await go(req)
+        r.headers["X-Content-Type-Options"] = "nosniff"; r.headers["Referrer-Policy"] = "no-referrer"
+        r.headers.setdefault("Content-Security-Policy", CSP); r.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        return r
+
+    @app.exception_handler(NotFound)
+    async def nf(_, ex): return JSONResponse({"detail": str(ex)}, 404)
+    @app.exception_handler(ValueError)
+    async def ve(_, ex): return JSONResponse({"detail": str(ex)}, 400)
+    @app.exception_handler(PermissionError)
+    async def pe(_, ex): return JSONResponse({"detail": str(ex)}, 403)
+
+    # ---- state and live updates
+    @app.get("/api/state")
+    def state(): return eng.state()
+
+    @app.get("/api/stream")
+    async def stream(req: Request):
+        loop = asyncio.get_running_loop(); q: asyncio.Queue = asyncio.Queue(2000)
+        def put(m):
+            if q.full(): q.get_nowait()
+            q.put_nowait(m)
+        hear = lambda m: loop.call_soon_threadsafe(put, m)
+        lab.listeners.append(hear)
+        async def gen():
+            try:
+                yield ": hello\n\n"
+                while not await req.is_disconnected():
+                    try: yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 10), ensure_ascii=False)}\n\n"
+                    except asyncio.TimeoutError: yield ": still here\n\n"
+            finally:
+                if hear in lab.listeners: lab.listeners.remove(hear)
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+    # ---- trails and moments
+    def picture_of(e): return f"/api/{e['capture']}" if e.get("capture") else None
+
+    def trail_info(slug):
+        t = lab.trail(slug); es = lab.events(trail=slug); last = es[-1] if es else None
+        cover = next((picture_of(e) for e in reversed(es) if e.get("capture")), None)
+        if not cover and last and last["source"].get("doc") in lib.docs and last["source"].get("page"): cover = f"/api/library/{last['source']['doc']}/page/{last['source']['page']}.png?w=900"
+        n = lambda *k: sum(e["kind"] in k and not e.get("likely") for e in es)
+        return {**t, "updated": last["ts"] if last else t["created"], "counts": {"kept": n("kept"), "read": n("read"), "watched": n("watched"), "ran": n("ran", "broke", "fixed")}, "cover": cover, "last": last and {k: v for k, v in last.items() if k != "text"} | {"text": last["text"][:400]}}
+
+    @app.get("/api/trails")
+    def trails(): return sorted((trail_info(s) for s in lab.trail_slugs()), key=lambda t: when(t["updated"]), reverse=True)
+    @app.post("/api/trails")
+    def new_trail(title: str = Body(...), kind: str = Body("topic")): return trail_info(lab.create_trail(title, kind)["slug"])
+    @app.patch("/api/trails/{slug}")
+    def edit_trail(slug: str, new: dict = Body(...)):
+        t = lab.trail(slug)
+        if new.get("title", "").strip(): t["title"] = " ".join(new["title"].split())[:160]
+        if new.get("kind") in ("book", "course", "topic", "project"): t["kind"] = new["kind"]
+        lab.save_trail(t); return trail_info(slug)
+    @app.delete("/api/trails/{slug}")
+    def del_trail(slug: str): lab.delete_trail(slug); return {"ok": True}
+    @app.get("/api/trails/{slug}")
+    def one_trail(slug: str):
+        ss: dict[str, list] = {}
+        for e in lab.events(trail=slug): ss.setdefault(e["session"], []).append({**e, "text": e["text"][:3000]})
+        out = [{"id": k, "start": v[0]["ts"], "end": v[-1]["ts"], "events": v} for k, v in ss.items()]
+        return {"trail": trail_info(slug), "sessions": sorted(out, key=lambda s: when(s["start"]), reverse=True)}
+    @app.get("/api/events/{id}")
+    def one(id: str): return lab.event(id)
+    @app.patch("/api/events/{id}")
+    def edit(id: str, new: dict = Body(...)):
+        ch = {}
+        if isinstance(new.get("caption"), str): ch["caption"] = new["caption"].strip()[:20000]
+        if isinstance(new.get("trail"), str): ch["trail"] = new["trail"]
+        return lab.change(id, **ch) if ch else lab.event(id)
+    @app.delete("/api/events/{id}")
+    def gone(id: str): lab.delete(id); return {"ok": True}
+    @app.post("/api/events/{id}/files")
+    async def more(id: str, file: UploadFile = File(...)):
+        e = lab.event(id); raw = await file.read(); ext = Path(file.filename or "").suffix.lower()
+        if ext in (".srt", ".vtt", ".txt"): await pool(eng.keeper.add_captions, e["trail"], raw, file.filename, e["source"].get("url")); return lab.event(id)
+        if ext not in PICTURES | {".pdf"}: raise ValueError("The Lab can take pictures, PDFs and captions here.")
+        def do():
+            from .store import new_id
+            if ext == ".pdf": return add_upload(raw, file.filename) and lab.event(id)
+            from . import ocr; ocr.open_picture(raw)
+            f = lab.save_capture(new_id("f"), raw, ext[1:])
+            try: words = ocr.read(ocr.open_picture(raw), lab.settings["ocr_language"])
+            except ocr.NoReader: words = ""
+            return lab.change(id, **({"capture": f} if not e.get("capture") else {"files": [*(e.get("files") or []), f]}), text="\n".join(x for x in (e["text"], words.strip()) if x))
+        return await pool(do)
+    @app.post("/api/notes")
+    def note(trail: str = Body(...), text: str = Body(...)):
+        if not text.strip(): raise ValueError("There is nothing to save yet.")
+        return lab.add(trail, "wrote", {"type": "note", "title": lab.trail(trail)["title"], "from": "laptop"}, text=text)
+    @app.get("/api/captures/{path:path}")
+    def capture(path: str):
+        p = lab.inside("captures/" + path)
+        if not p.is_relative_to((lab.root / "captures").resolve()) or not p.is_file(): raise NotFound("That picture is gone.")
+        return FileResponse(p, headers={"Cache-Control": "private, max-age=86400"})
+    @app.post("/api/trails/{slug}/captions")
+    async def caps(slug: str, file: UploadFile = File(...), source: str | None = Form(None)): return await pool(eng.keeper.add_captions, slug, await file.read(), file.filename or "captions", source)
+    @app.post("/api/trails/{slug}/export")
+    def exp(slug: str): return exporter.export(lab, slug)
+
+    # ---- the tray
+    @app.get("/api/tray")
+    def tray():
+        out = []
+        for x in reversed(eng.catcher.tray()):
+            g = x.get("guess"); near = x.get("near")
+            out.append({"id": x["id"], "ts": x["ts"], "app": x["app"], "reason": x["reason"], "caption": x.get("caption", ""), "picture": f"/api/tray/{x['id']}/picture", "text_preview": "",
+                        "near": {"trail": near, "title": lab.trail(near)["title"]} if near in lab.trail_slugs() else None, "guess": {**g, "title": lib.docs[g["doc"]]["title"]} if g and g["doc"] in lib.docs else None})
+        return out
+    @app.get("/api/tray/{id}/picture")
+    def tray_pic(id: str): eng.catcher.tray_item(id); return FileResponse(lab.root / f"tray/{id}.jpg", headers={"Cache-Control": "no-store"})
+    @app.post("/api/tray/{id}/place")
+    def place(id: str, how: dict = Body(...)): return eng.catcher.place(id, **{k: how.get(k) for k in ("trail", "new_trail_title", "doc", "page", "caption")})
+    @app.delete("/api/tray/{id}")
+    def untray(id: str): eng.catcher.drop(id); return {"ok": True}
+    @app.post("/api/pictures")
+    async def drop_in(file: UploadFile = File(...), trail: str | None = Form(None)):
+        r = await pool(lambda raw: eng.catcher.picture(raw, name=file.filename or "", origin="upload", trail=trail or None), await file.read()); return r
+
+    # ---- the library
+    def add_upload(raw: bytes, name: str | None):
+        f = lab.root / "library/files" / (Path(name or "document.pdf").name.lstrip(".") or "document.pdf"); n = 2; base = f.stem
+        while f.exists(): f = f.with_stem(f"{base} {n}"); n += 1
+        write_atomic(f, raw); a, s = lib.add(f)
+        if not a: f.unlink(missing_ok=True)
+        return {"added": a, "skipped": s}
+    @app.get("/api/library")
+    def library(): return [lib.public(d) for d in lib.docs.values()]
+    @app.post("/api/library")
+    async def add(req: Request):
+        if req.headers.get("content-type", "").startswith("multipart/"):
+            f = (await req.form()).get("file")
+            if f is None: raise ValueError("No file arrived.")
+            return await pool(add_upload, await f.read(), f.filename)
+        p = str((await req.json()).get("path", "")).strip().removeprefix("file://").strip("'\"")
+        if not p: raise ValueError("Give the path of a PDF, or of a folder with PDFs.")
+        if Path(p).expanduser().resolve() in (Path.home(), Path("/")): raise ValueError("That folder is too big. Choose the folder your books are in.")
+        a, s = await pool(lib.add, Path(p)); return {"added": a, "skipped": s}
+    @app.patch("/api/library/{id}")
+    def ren(id: str, title: str = Body(..., embed=True)): return lib.rename(id, title)
+    @app.delete("/api/library/{id}")
+    def forget(id: str): lib.forget(id); return {"ok": True}
+    @app.get("/api/library/{id}/file")
+    def pdf(id: str):
+        p = Path(lib.get(id)["path"])
+        if not p.exists(): raise NotFound(f"The original file has moved: {p}")
+        return FileResponse(p, media_type="application/pdf", headers={"Cache-Control": "private, max-age=3600"})
+    @app.get("/api/library/{id}/page/{n}.png")
+    def png(id: str, n: int, w: int = 900):
+        b = io.BytesIO(); lib.render(id, n, max(80, min(w, 2400))).save(b, "PNG", compress_level=3); return Response(b.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+    @app.get("/api/library/{id}/page/{n}/text")
+    def ptext(id: str, n: int): return {"text": lib.text(id, n)}
+
+    # ---- keeping from the laptop
+    @app.post("/api/read")
+    def read(b: dict = Body(...)): return eng.keeper.read(b["doc"], int(b["page"]), b.get("seconds", 0)) or {"ok": True}
+    @app.post("/api/keep/page")
+    def kp(b: dict = Body(...)): return eng.keeper.page(b["doc"], int(b["page"]), b.get("selection"), b.get("caption") or "")
+    @app.post("/api/keep/web")
+    def kw(b: dict = Body(...)): return eng.keeper.web(b["url"], b.get("title"), b.get("text"), b.get("selection"), b.get("scroll", 0), b.get("picture"), b.get("caption") or "")
+    @app.post("/api/keep/video")
+    def kv(b: dict = Body(...)): return eng.keeper.video(b["url"], b.get("title"), b.get("second", 0), b.get("course"), b.get("duration"), b.get("captions"), b.get("picture"), b.get("blocked"), b.get("caption") or "")
+    @app.post("/api/read/web")
+    def rw(b: dict = Body(...)): return eng.keeper.web_read(b["url"], b.get("title"), b.get("text"), b.get("scroll", 0), b.get("seconds", 0))
+    @app.get("/api/sites")
+    def sites(): return {"sites": lab.settings["sites"]}
+    @app.put("/api/sites")
+    def set_sites(sites: list[str] = Body(..., embed=True)): return {"sites": lab.settings.update({"sites": sorted({s.strip().lower() for s in sites if s.strip()})})["sites"]}
+
+    # ---- finding
+    @app.get("/api/search")
+    def find(q: str, trail: str | None = None, since: str | None = None, limit: int = 20):
+        s = None
+        if since:
+            try: s = when(since.replace(" ", "+"))
+            except ValueError: raise ValueError("That isn't a date.")
+        return eng.search(q[:400], trail or None, s, max(1, min(limit, 60)))
+    @app.get("/api/review")
+    def rev(): return eng.review.due()
+    @app.post("/api/review/{id}")
+    def revd(id: str, answer: str = Body(..., embed=True)): eng.review.answer(id, answer); return {"ok": True}
+
+    # ---- benches
+    @app.get("/api/benches")
+    def benches(): return eng.benches.list()
+    @app.post("/api/benches")
+    def nb(title: str = Body(..., embed=True)): return eng.benches.create(title)
+    @app.get("/api/benches/{slug}")
+    def gb(slug: str): return eng.benches.get(slug)
+    @app.put("/api/benches/{slug}")
+    def pb(slug: str, b: dict = Body(...)): return eng.benches.save(slug, b.get("canvas") or {}, b.get("cells") or {}, b.get("title"))
+    @app.delete("/api/benches/{slug}")
+    async def db_(slug: str): d = eng.benches.dir(slug); await eng.benches.restart(slug, False); shutil.rmtree(d); return {"ok": True}
+    @app.get("/api/benches/{slug}/versions")
+    def vb(slug: str): return eng.benches.versions(slug)
+    @app.post("/api/benches/{slug}/versions/{id}/restore")
+    def rb(slug: str, id: str): return eng.benches.restore(slug, id)
+    @app.post("/api/benches/{slug}/run")
+    async def run(slug: str, b: dict = Body(...)):
+        eng.benches.dir(slug); src = str(b.get("source", "")); cell = str(b.get("cell", "cell"))
+        task = asyncio.create_task(eng.benches.run(slug, cell, src, b.get("beside")))
+        def end(t):
+            if not t.cancelled() and t.exception(): lab.tell(type="run", bench=slug, cell=cell, run=None, part="error", text=str(t.exception()), name="Lab"); lab.tell(type="run", bench=slug, cell=cell, run=None, part="done", seconds=0, error=True)
+        task.add_done_callback(end); eng.__dict__.setdefault("tasks", set()).add(task); task.add_done_callback(eng.tasks.discard)
+        return {"run": "started"}
+    @app.post("/api/benches/{slug}/interrupt")
+    async def stop(slug: str): await eng.benches.interrupt(slug); return {"ok": True}
+    @app.post("/api/benches/{slug}/restart")
+    async def again(slug: str): eng.benches.dir(slug); await eng.benches.restart(slug); return {"ok": True}
+    @app.get("/api/environments")
+    def envs(bench: str | None = None):
+        cur = eng.benches.get(bench)["python"] if bench else None; es = eng.benches.environments()
+        return [{**e, "current": e["path"] == (cur or es[0]["path"])} for e in es]
+    @app.put("/api/benches/{slug}/environment")
+    async def setenv(slug: str, path: str = Body(..., embed=True)): await eng.benches.set_python(slug, path); return {"ok": True}
+
+    # ---- instruments
+    @app.get("/api/instruments")
+    def ins(): return eng.instruments.list()
+    @app.post("/api/instruments")
+    def mk(name: str = Body(..., embed=True)): return eng.instruments.create(name)
+    @app.get("/instruments/{name}/{file:path}")
+    def insf(name: str, file: str): return FileResponse(eng.instruments.file(name, file), headers={"Cache-Control": "no-cache"})
+    @app.post("/api/instruments/{name}/data")
+    def insd(name: str, params: dict = Body(default={}, embed=True)): return {"data": eng.instruments.data(name, params)}
+
+    # ---- agent questions, settings, pairing, backup
+    @app.get("/api/asks")
+    def asks(): return eng.asks.list()
+    @app.post("/api/asks/{id}")
+    def ans(id: str, allow: bool = Body(..., embed=True)): eng.asks.answer(id, allow); return {"ok": True}
+    @app.get("/api/settings")
+    def gs(): return lab.settings.data
+    @app.put("/api/settings")
+    def ps(new: dict = Body(...)):
+        d = str(new.get("screenshots_dir") or "").strip().removeprefix("file://")
+        if d and not Path(d).expanduser().is_dir(): raise ValueError("There is no folder at that path.")
+        if "screenshots_dir" in new: new["screenshots_dir"] = d
+        out = lab.settings.update(new)
+        if "meaning_search" in new and new["meaning_search"] and not eng.meaning.thread: eng.meaning.start()
+        return out
+    @app.post("/api/meaning/download")
+    async def dl():
+        if await pool(eng.meaning.load, True): eng.meaning.start(); return {"ok": True}
+        raise ValueError("The search model couldn't be downloaded. Check the internet connection and try again.")
+    @app.post("/api/pair/tab")
+    def pt(): return eng.tab.new_code()
+    @app.delete("/api/pair/tab")
+    def upt(): eng.tab.forget(); return {"ok": True}
+    @app.post("/api/pair/extension")
+    def pe_(): eng.claim = {"code": f"{secrets.randbelow(10**6):06d}", "until": time.time() + 120, "tries": 5}; return {"code": eng.claim["code"], "seconds": 120}
+    @app.post("/api/pair/extension/claim")
+    def cl(code: str = Body(..., embed=True)):
+        c = eng.claim
+        if not c or time.time() > c["until"] or c["tries"] <= 0: raise HTTPException(403, "This code has run out. Make a new one in the Lab's settings.")
+        c["tries"] -= 1
+        if not same(code.strip(), c["code"]): raise HTTPException(403, "That isn't the code.")
+        eng.claim = None; eng.ext = {"token": secrets.token_urlsafe(32), "since": iso(), "last_seen": iso()}; write_atomic(eng.ext_file, json.dumps(eng.ext)); eng.ext_file.chmod(0o600)
+        lab.tell(type="extension", paired=True); return {"token": eng.ext["token"]}
+    @app.post("/api/backup")
+    def bk(): return {"path": str(backup(lab))}
+
+    # ---- code run in a terminal, and the agent door (both come through the peira command, with the owner's token)
+    @app.post("/api/code")
+    def code(b: dict = Body(...)):
+        from .code import beside_now, keep_run
+        bes = beside_now(lab) if b.get("beside", True) else None
+        t = bes["trail"] if bes else lab.trail_for(f"project:{b['project_path']}", b["project"], "project")["slug"]
+        return keep_run(lab, t, b["key"], b["source"], b.get("output", ""), b.get("error", ""), float(b.get("seconds", 0)), title=b["title"], beside=bes, where=b.get("where"))
+    @app.post("/api/agent/{what}")
+    async def agent(what: str, b: dict = Body(...)):
+        if not lab.settings["agent"]: raise PermissionError("The agent door is closed. The person can open it in the Lab's settings.")
+        name = str(b.get("agent") or "agent")[:40]
+        if what == "run_code":
+            slug = b.get("bench") or ""
+            if slug: eng.benches.dir(slug)
+            if not await pool(eng.asks.ask, name, what, "Run this code", str(b["source"])): raise PermissionError("The person said no, or didn't answer.")
+            slug = slug or next((x["slug"] for x in eng.benches.list() if x["title"] == f"With {name}"), None) or eng.benches.create(f"With {name}")["slug"]
+            r = await eng.benches.run(slug, "agent", str(b["source"]), by=f"agent:{name}"); return {k: r[k] for k in ("text", "error", "seconds")} | {"bench": slug}
+        if what == "add_to_bench":
+            cur = eng.benches.get(b["bench"])
+            if not await pool(eng.asks.ask, name, what, f"Put a note on “{cur['title']}”", str(b["text"])): raise PermissionError("The person said no, or didn't answer.")
+            cur = eng.benches.get(b["bench"]); c = cur["canvas"]; y = max((n["y"] + n["height"] for n in c.get("nodes", [])), default=0) + 40
+            from .store import new_id
+            c.setdefault("nodes", []).append({"id": new_id("n"), "type": "text", "x": 0, "y": int(y), "width": 420, "height": 220, "text": f"*Added by {name}*\n\n{b['text']}", "peira": {"by": f"agent:{name}"}})
+            eng.benches.save(b["bench"], c, cur["cells"]); lab.tell(type="bench", bench=b["bench"]); return {"ok": True}
+        raise NotFound("An agent can't do that.")
+
+    @app.get("/api/{rest:path}")
+    def none(rest: str): raise NotFound("There is nothing at this address.")
+
+    # ---- the interface
+    @app.get("/{path:path}")
+    def web(path: str):
+        p = (WEB / path).resolve()
+        if path and p.is_relative_to(WEB.resolve()) and p.is_file(): return FileResponse(p, headers={"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"})
+        if not (WEB / "index.html").exists(): return Response("The interface hasn't been built. In the project folder: npm --prefix ui ci && npm --prefix ui run build", 503)
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+    return app
+
+
+def serve(root: Path | None = None, port: int = PORT):
+    import uvicorn
+    eng = Engine(root, port); uvicorn.run(make_app(eng), host="127.0.0.1", port=port, log_level="warning", access_log=False, timeout_graceful_shutdown=3)

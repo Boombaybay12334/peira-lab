@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Peira Lab",
+  "version": "0.1.0",
+  "description": "One key keeps the moment you are watching or reading, on your own laptop.",
+  "browser_specific_settings": {
+    "gecko": { "id": "peira-lab@local", "strict_min_version": "128.0", "data_collection_permissions": { "required": ["none"] } }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "Peira Lab", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },
+  "background": { "scripts": ["background.js"] },
+  "commands": { "keep": { "suggested_key": { "default": "Alt+K" }, "description": "Keep this moment" } },
+  "permissions": ["activeTab", "scripting", "storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1:4777/*"],
+  "optional_host_permissions": ["*://*/*"]
+}

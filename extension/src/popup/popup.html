@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Peira Lab</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><img src="icons/icon32.png" width="20" height="20" alt=""><span id="state">Looking for the Lab…</span></header>
+
+<form id="pair" hidden>
+  <label for="code">Short code from the Lab's settings page</label>
+  <div class="row"><input id="code" autocomplete="off" spellcheck="false"><button>Pair</button></div>
+</form>
+
+<button id="allow" class="quiet" hidden>Let Peira talk to the Lab</button>
+
+<button id="keep" class="main">Keep this</button>
+<p id="shortcut" class="quiet-text"></p>
+<p id="note" role="status"></p>
+
+<div id="refused" hidden>
+  <p id="refused-text"></p>
+  <div class="row"><button id="retry" class="quiet">Try again</button><button id="discard" class="quiet">Discard</button></div>
+</div>
+
+<label id="site-row" hidden><input type="checkbox" id="site"><span id="site-label"></span></label>
+<div id="player-row" hidden>
+  <button id="player" class="quiet"></button>
+  <p class="quiet-text">Only so the video's time and captions can be kept.</p>
+</div>
+
+<section id="last" hidden>
+  <p class="quiet-text">Last kept</p>
+  <a id="last-title" target="_blank" rel="noreferrer"></a>
+  <form id="caption-form"><input id="caption" placeholder="A line about it, if you like"></form>
+</section>
+<script src="popup.js"></script>
+</body>
+</html>

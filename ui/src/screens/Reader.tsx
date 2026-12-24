@@ -1,0 +1,361 @@
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { api } from "../api";
+import { Empty, Quiet } from "../components/ui";
+import { typing, useLoad, useTitle } from "../lib/hooks";
+import { newId, normalise } from "../lib/canvas";
+import { useLab } from "../lib/store";
+import { ReadClock } from "../lib/readclock";
+import type { BenchInfo, Doc } from "../types";
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+const posKey = (doc: string) => `peira.pos.${doc}`;
+const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
+const GAP = 20;
+
+export function Reader() {
+  const { doc = "" } = useParams();
+  const library = useLoad(() => api.library(), [], ["library"]);
+  const info = library.data?.find((d) => d.id === doc);
+  useTitle(info?.title ?? "Reader");
+  if (library.data && !info) return <Empty title="This book is not in the library"><p><Link to="/library">Go to the library</Link></p></Empty>;
+  if (info?.missing) return <Empty title="The original file is missing"><p>Put it back where it was, or add it again from the <Link to="/library">library</Link>.</p></Empty>;
+  if (!info) return library.error ? <Empty title="The library could not be opened"><p>{library.error}</p></Empty> : <Quiet />;
+  return <Book key={doc} info={info} />;
+}
+
+function Book({ info }: { info: Doc }) {
+  const { fail, subscribe } = useLab();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [broken, setBroken] = useState("");
+  const [ratio, setRatio] = useState(1.414);
+  const [natural, setNatural] = useState(595);
+  const [avail, setAvail] = useState(820);
+  const [zoom, setZoom] = useState(() => Number(localStorage.getItem("peira.zoom")) || 1);
+  const [page, setPage] = useState(1);
+  const [jump, setJump] = useState("");
+  const [flash, setFlash] = useState<{ text: string; n: number } | null>(null);
+  const [kept, setKept] = useState<number[]>([]);
+  const [benchMenu, setBenchMenu] = useState<BenchInfo[] | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pageRef = useRef(1);
+  const selection = useRef<{ text: string; page: number } | null>(null);
+
+  const pages = pdf?.numPages ?? info.pages;
+  const width = Math.round(Math.max(200, Math.min(avail - 24, 820)) * zoom);
+
+  useEffect(() => {
+    const task = pdfjs.getDocument({
+      url: api.docFileUrl(info.id),
+      cMapUrl: "/pdfjs/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/standard_fonts/",
+      wasmUrl: "/pdfjs/wasm/",
+    });
+    task.promise.then(async (d) => {
+      const first = await d.getPage(1);
+      const v = first.getViewport({ scale: 1 });
+      setRatio(v.height / v.width);
+      setNatural(v.width);
+      setPdf(d);
+    }).catch((e: Error) => {
+      if (!/destroyed/i.test(e.message)) setBroken("This PDF could not be opened. If it is large it may still be copying; try again in a moment.");
+    });
+    return () => void task.destroy();
+  }, [info.id]);
+
+  // Kept places, from the book's trail.
+  const loadKept = useCallback(() => {
+    if (!info.trail) return;
+    api.trail(info.trail).then((t) => {
+      const found = t.sessions.flatMap((s) => s.events).filter((e) => e.kind === "kept" && e.source.doc === info.id && e.source.page);
+      setKept([...new Set(found.map((e) => e.source.page!))]);
+    }, () => {});
+  }, [info.id, info.trail]);
+  useEffect(() => {
+    loadKept();
+    return subscribe((m) => m.type === "event" && loadKept());
+  }, [loadKept, subscribe]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => setAvail(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pdf]);
+
+  const goTo = useCallback((n: number) => {
+    const target = Math.min(pages, Math.max(1, Math.round(n)));
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-page="${target}"]`);
+    if (el) scroller.current!.scrollTop = el.offsetTop - GAP / 2;
+    pageRef.current = target;
+    setPage(target);
+  }, [pages]);
+
+  // First arrival: the address wins, then the remembered place.
+  const wanted = Number(params.get("page"));
+  useEffect(() => {
+    if (!pdf) return;
+    goTo(wanted || Number(localStorage.getItem(posKey(info.id))) || 1);
+    scroller.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdf, wanted]);
+
+  // Keep the same page in view when the width changes.
+  useEffect(() => {
+    if (pdf) goTo(pageRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width]);
+
+  const onScroll = () => {
+    const el = scroller.current!;
+    const middle = el.scrollTop + el.clientHeight * 0.4;
+    const nodes = el.querySelectorAll<HTMLElement>("[data-page]");
+    let lo = 0;
+    let hi = nodes.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (nodes[mid]!.offsetTop <= middle) lo = mid;
+      else hi = mid - 1;
+    }
+    const now = lo + 1;
+    if (now !== pageRef.current) {
+      pageRef.current = now;
+      setPage(now);
+      localStorage.setItem(posKey(info.id), String(now));
+    }
+  };
+
+  // Honest reading time: only while the window is visible and someone has stirred lately.
+  useEffect(() => {
+    if (!pdf) return;
+    const reading = new ReadClock((p, seconds, leaving) => void api.read(info.id, p, seconds, leaving).catch(() => {}));
+    const stir = () => reading.stir(Date.now());
+    const tick = window.setInterval(() => reading.tick(pageRef.current, Date.now(), document.visibilityState === "visible"), 1000);
+    const hide = () => document.visibilityState === "hidden" && reading.flush(true);
+    const gone = () => reading.flush(true);
+    const events = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((n) => window.addEventListener(n, stir, { passive: true }));
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", gone);
+    stir();
+    return () => {
+      clearInterval(tick);
+      events.forEach((n) => window.removeEventListener(n, stir));
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", gone);
+      reading.flush(true);
+    };
+  }, [pdf, info.id]);
+
+  useEffect(() => {
+    const onSelect = () => {
+      const s = window.getSelection();
+      const text = s?.toString().trim() ?? "";
+      const host = s?.anchorNode?.parentElement?.closest<HTMLElement>("[data-page]");
+      if (text && host) selection.current = { text, page: Number(host.dataset.page) };
+      else if (!document.activeElement?.closest(".reader-bar")) selection.current = null;
+    };
+    document.addEventListener("selectionchange", onSelect);
+    return () => document.removeEventListener("selectionchange", onSelect);
+  }, []);
+
+  const keeping = useRef(false);
+  const keep = useCallback(() => {
+    if (keeping.current) return;
+    keeping.current = true;
+    const sel = selection.current;
+    const p = sel?.page ?? pageRef.current;
+    api.keepPage(info.id, p, sel?.text).then(
+      () => {
+        setKept((k) => [...new Set([...k, p])]);
+        setFlash({ text: sel ? `Kept the lines, page ${p}` : `Kept, page ${p}`, n: Date.now() });
+      },
+      fail,
+    ).finally(() => (keeping.current = false));
+  }, [info.id, fail]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(null), 2500);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const step = useCallback((dir: 1 | -1) => {
+    setZoom((z) => {
+      const next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + dir))] ?? 1;
+      localStorage.setItem("peira.zoom", String(next));
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      if (e.key === "k" || e.key === "K") {
+        e.preventDefault();
+        keep();
+      } else if (e.key === "+" || e.key === "=") step(1);
+      else if (e.key === "-") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keep, step]);
+
+  const toBench = async (slug: string | null) => {
+    setBenchMenu(null);
+    try {
+      const target = slug ?? (await api.createBench(`${info.title}, page ${pageRef.current}`)).slug;
+      const bench = await api.bench(target);
+      const canvas = normalise(bench.canvas);
+      const right = canvas.nodes.length ? Math.max(...canvas.nodes.map((n) => n.x + n.width)) + 60 : 0;
+      const top = canvas.nodes.length ? Math.min(...canvas.nodes.map((n) => n.y)) : 0;
+      const pageId = newId();
+      const cellNode = newId();
+      const cell = newId("c");
+      canvas.nodes.push(
+        { id: pageId, type: "file", file: `${info.title}.pdf`, x: right, y: top, width: 420, height: 620, peira: { kind: "page", doc: info.id, page: pageRef.current } },
+        { id: cellNode, type: "file", file: `cells/${cell}.py`, x: right + 460, y: top, width: 480, height: 320, peira: { kind: "cell", cell } },
+      );
+      canvas.edges.push({ id: newId("e"), fromNode: pageId, fromSide: "right", toNode: cellNode, toSide: "left" });
+      await api.saveBench(target, { canvas, cells: { ...bench.cells, [cell]: "" } });
+      navigate(`/b/${target}`);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  if (broken) return <Empty title="The book could not be opened"><p>{broken}</p></Empty>;
+
+  return (
+    <div className="reader">
+      <div className="reader-bar">
+        <h1 title={info.title}>{info.title}</h1>
+        <form
+          className="page-jump"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (Number(jump)) goTo(Number(jump));
+            setJump("");
+            scroller.current?.focus();
+          }}
+        >
+          <label>
+            Page
+            <input inputMode="numeric" aria-label="Page number" value={jump} placeholder={String(page)} onChange={(e) => setJump(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          <span className="quiet">of {pages}</span>
+        </form>
+        <div className="zoom" role="group" aria-label="Zoom">
+          <button className="tool" onClick={() => step(-1)} aria-label="Smaller">−</button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button className="tool" onClick={() => step(1)} aria-label="Larger">+</button>
+        </div>
+        <button className="button" onMouseDown={(e) => e.preventDefault()} onClick={keep} aria-keyshortcuts="k">
+          Keep <kbd>K</kbd>
+        </button>
+        <div className="menu-wrap">
+          <button
+            className="link"
+            aria-expanded={!!benchMenu}
+            onClick={() => (benchMenu ? setBenchMenu(null) : api.benches().then(setBenchMenu, fail))}
+          >
+            Put beside code
+          </button>
+          {benchMenu && (
+            <ul className="menu" onKeyDown={(e) => e.key === "Escape" && setBenchMenu(null)}>
+              <li><button onClick={() => void toBench(null)} autoFocus>A new bench</button></li>
+              {benchMenu.map((b) => <li key={b.slug}><button onClick={() => void toBench(b.slug)}>{b.title}</button></li>)}
+            </ul>
+          )}
+        </div>
+      </div>
+      <div className="reader-body">
+        <div className="pages" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label={`${info.title}, pages`}>
+          {!pdf && <Quiet label="Opening the book" />}
+          {pdf && Array.from({ length: pdf.numPages }, (_, i) => (
+            <PageView key={i} pdf={pdf} n={i + 1} width={width} ratio={ratio} natural={natural} root={scroller} />
+          ))}
+        </div>
+        <div className="edge" aria-label="Places you kept">
+          {kept.filter((p) => p <= pages).map((p) => (
+            <button key={p} style={{ top: `${((p - 0.5) / pages) * 100}%` }} onClick={() => goTo(p)} aria-label={`Kept, page ${p}. Go there`} title={`Page ${p}`} />
+          ))}
+          <span className="edge-here" style={{ top: `${((page - 0.5) / pages) * 100}%` }} />
+        </div>
+      </div>
+      <div className="kept-flash" role="status">{flash && <span key={flash.n}>{flash.text}</span>}</div>
+    </div>
+  );
+}
+
+interface PageProps {
+  pdf: PDFDocumentProxy;
+  n: number;
+  width: number;
+  ratio: number;
+  natural: number;
+  root: React.RefObject<HTMLDivElement>;
+}
+
+/** Drawn only while near the screen. */
+const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root }: PageProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [own, setOwn] = useState<number | null>(null);
+
+  useEffect(() => {
+    const io = new IntersectionObserver(([entry]) => setNear(entry!.isIntersecting), { root: root.current, rootMargin: "1200px 0px" });
+    io.observe(host.current!);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const el = host.current!;
+    if (!near) return;
+    let stopped = false;
+    let task: RenderTask | null = null;
+    let text: InstanceType<typeof pdfjs.TextLayer> | null = null;
+    const canvas = document.createElement("canvas");
+    const layer = document.createElement("div");
+    layer.className = "textLayer";
+    void (async () => {
+      const page = await pdf.getPage(n);
+      if (stopped) return;
+      const base = page.getViewport({ scale: 1 });
+      setOwn(base.height / base.width);
+      const scale = width / (base.width || natural);
+      const viewport = page.getViewport({ scale });
+      // Sharp on dense screens, without asking for more memory than a canvas may have.
+      const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(16_000_000 / (viewport.width * viewport.height)));
+      canvas.width = Math.floor(viewport.width * dpr);
+      canvas.height = Math.floor(viewport.height * dpr);
+      task = page.render({ canvas, viewport, transform: [dpr, 0, 0, dpr, 0, 0] });
+      await task.promise;
+      if (stopped) return;
+      layer.style.setProperty("--total-scale-factor", String(scale));
+      layer.style.setProperty("--scale-factor", String(scale));
+      el.replaceChildren(canvas, layer);
+      text = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport });
+      await text.render();
+    })().catch(() => { /* cancelled, or the page is damaged: the blank sheet stays */ });
+    return () => {
+      stopped = true;
+      task?.cancel();
+      text?.cancel();
+    };
+  }, [near, pdf, n, width, natural]);
+
+  useEffect(() => {
+    if (!near) host.current!.replaceChildren();
+  }, [near]);
+
+  return <div ref={host} className="sheet" data-page={n} aria-label={`Page ${n}`} role="region" style={{ width, height: Math.round(width * (own ?? ratio)) }} />;
+});

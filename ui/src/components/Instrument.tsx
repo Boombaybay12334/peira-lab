@@ -1,0 +1,75 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { frameDocument, isFromFrame } from "../lib/afm";
+import { useLab } from "../lib/store";
+
+interface Props {
+  name: string;
+  state: Record<string, unknown>;
+  wantsData: boolean;
+  onSave: (state: Record<string, unknown>) => void;
+}
+
+/** An instrument runs in a frame with no network and no way into the Lab; all it has is its model. */
+export function Instrument({ name, state, wantsData, onSave }: Props) {
+  const { theme, fail } = useLab();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const loads = useRef(0);
+  const [error, setError] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const doc = useMemo(frameDocument, []);
+  const latest = useRef({ state, onSave, theme, wantsData });
+  latest.current = { state, onSave, theme, wantsData };
+
+  useEffect(() => {
+    let alive = true;
+    const send = (message: unknown) => alive && frame.current?.contentWindow?.postMessage(message, "*");
+    const onMessage = async (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow || !isFromFrame(e.data)) return;
+      const m = e.data;
+      if (m.type === "ready") {
+        try {
+          const source = await api.instrumentSource(name);
+          const initial = { ...latest.current.state };
+          if (latest.current.wantsData) initial.data = await api.instrumentData(name, initial);
+          send({ type: "init", source, state: initial, theme: latest.current.theme });
+        } catch (err) {
+          setError((err as Error).message);
+        }
+      } else if (m.type === "save") {
+        const next = { ...latest.current.state, ...m.changes };
+        if (latest.current.wantsData) delete next.data;
+        latest.current.state = next;
+        latest.current.onSave(next);
+      } else if (m.type === "msg") {
+        api.instrumentData(name, m.content).then((reply) => send({ type: "custom", content: reply }), fail);
+      } else if (m.type === "error") setError(m.message);
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      alive = false;
+      window.removeEventListener("message", onMessage);
+    };
+  }, [name, fail]);
+
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage({ type: "theme", theme }, "*");
+  }, [theme]);
+
+  if (stopped) return <p className="notice">This instrument tried to leave its frame, so it was stopped.</p>;
+  return (
+    <div className="instrument">
+      {error && <p className="notice" role="alert">The instrument reported: {error}</p>}
+      <iframe
+        ref={frame}
+        title={`Instrument ${name}`}
+        sandbox="allow-scripts"
+        srcDoc={doc}
+        onLoad={() => {
+          // The first load is ours. A second means the frame tried to go somewhere else.
+          if (++loads.current > 1) setStopped(true);
+        }}
+      />
+    </div>
+  );
+}

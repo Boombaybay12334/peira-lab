@@ -95,9 +95,10 @@ class Search:
             give(k, r, 1.15, "meaning")
         if self.meaning.model is not None: layers.append("meaning")
         # What was touched before comes first; a kept moment also stands in for its page.
-        kept: dict[tuple, list[dict]] = {}
+        kept: dict[tuple, list[dict]] = {}; quiet = set()  # a whole transcript must not hide the moment inside it
         for e in self.lab.events():
             s = e["source"]
+            if e.get("transcript"): quiet.add(e["id"])
             if s.get("doc") and s.get("page"):
                 for p in range(*(lambda a, b: (a, min(b, a + 200) + 1))(*(s.get("pages") or [s["page"], s["page"]]))): kept.setdefault((s["doc"], p), []).append(e)
         out: dict[str, float] = {}
@@ -111,7 +112,7 @@ class Search:
                 if es: s *= 1.35; why[k].insert(0, "you read this")
                 out[k] = max(out.get(k, 0), s)
             else:
-                out[k] = max(out.get(k, 0), s * 1.3)
+                out[k] = max(out.get(k, 0), s * (0.6 if k[2:] in quiet else 1.3))
         if out: layers.append("history")
         res = []
         for k, _ in sorted(out.items(), key=lambda x: -x[1]):
