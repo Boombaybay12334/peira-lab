@@ -63,7 +63,7 @@ def test_bench_runs_python(eng, web):
         raise AssertionError(heard)
     assert any("ZeroDivision" in m.get("text", "") for m in run("1/0"))
     assert any(m.get("text") == "42" for m in run("6*7", beside={"doc": eng.ids["The Beta Book"], "page": 2}))
-    run("import peira_track; peira_track.log(1, loss=.5)"); assert web.post("/api/instruments/training-view/data", json={"params": {"bench": s}}).json()["data"]["rows"][0]["loss"] == .5
+    run("import peira_track; peira_track.log(1, loss=.5)"); assert web.post("/api/instruments/training-view/data", json={"params": {"bench": s}}).json()["rows"][0]["loss"] == .5
     pic = run("import matplotlib; matplotlib.use('module://matplotlib_inline.backend_inline')\nimport matplotlib.pyplot as p\np.plot([1,2]); p.show()"); assert any(m.get("part") == "image" for m in pic), pic
     out = web.get(f"/api/benches/{s}").json()["outputs"]["c1"]; assert out["images"]
     kinds = [e["kind"] for e in eng.lab.events()]; assert "broke" in kinds and any(e["trail"] == "the-beta-book" for e in eng.lab.events())

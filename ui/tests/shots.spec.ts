@@ -59,3 +59,10 @@ for (const theme of ["dusk", "day"]) {
     await shoot(page, `first-${theme}`);
   });
 }
+
+test("pictures, 4K", async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.request.post("/api/_reset", { data: {} });
+  await page.goto("/t/deep-learning");
+  await shoot(page, "4k-trail");
+});

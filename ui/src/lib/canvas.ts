@@ -76,6 +76,7 @@ export function savedOutput(raw: unknown): RunOutput {
   if (Array.isArray(r.parts)) return { ...(r.parts as Record<string, unknown>[]).reduce(addRunPart, {} as RunOutput), running: false };
   const out: RunOutput = {};
   if (typeof r.output === "string") out.stream = r.output;
+  if (typeof r.text === "string") out.stream = r.text;
   if (typeof r.stream === "string") out.stream = r.stream;
   if (typeof r.result === "string") out.result = r.result;
   if (typeof r.error === "string" && r.error) out.error = r.error;

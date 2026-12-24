@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { frameDocument, isFromFrame } from "../lib/afm";
+import { isFromFrame } from "../lib/afm";
 import { useLab } from "../lib/store";
 
 interface Props {
@@ -17,7 +17,6 @@ export function Instrument({ name, state, wantsData, onSave }: Props) {
   const loads = useRef(0);
   const [error, setError] = useState("");
   const [stopped, setStopped] = useState(false);
-  const doc = useMemo(frameDocument, []);
   const latest = useRef({ state, onSave, theme, wantsData });
   latest.current = { state, onSave, theme, wantsData };
 
@@ -64,7 +63,7 @@ export function Instrument({ name, state, wantsData, onSave }: Props) {
         ref={frame}
         title={`Instrument ${name}`}
         sandbox="allow-scripts"
-        srcDoc={doc}
+        src="/instrument-frame.html"
         onLoad={() => {
           // The first load is ours. A second means the frame tried to go somewhere else.
           if (++loads.current > 1) setStopped(true);

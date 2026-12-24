@@ -1,6 +1,6 @@
 """The engine's address on this laptop: 127.0.0.1:4777. Everything needs the token."""
 from __future__ import annotations
-import asyncio, hmac, io, json, secrets, shutil, tarfile, tempfile, time
+import asyncio, hmac, io, json, re, secrets, shutil, tarfile, tempfile, time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -17,13 +17,16 @@ from .keep import Keeper
 from .library import Library
 from .review import Review
 from .search import Meaning, Search
-from .store import Lab, NotFound, when
+from .store import Lab, NotFound, new_id, when
 from .tablink import TabLink
 
 PORT = 4777
 WEB = Path(__file__).parent / "web"
 CSP = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
        "connect-src 'self'; worker-src 'self' blob:; frame-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+# An instrument may run its own code and draw. It has no network, no cookies and no way into the page around it.
+FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; frame-ancestors 'self'"
 
 
 def backup(lab: Lab, why: str = "manual") -> Path:
@@ -174,7 +177,6 @@ def make_app(eng: Engine) -> FastAPI:
         if ext in (".srt", ".vtt", ".txt"): await pool(eng.keeper.add_captions, e["trail"], raw, file.filename, e["source"].get("url")); return lab.event(id)
         if ext not in PICTURES | {".pdf"}: raise ValueError("The Lab can take pictures, PDFs and captions here.")
         def do():
-            from .store import new_id
             if ext == ".pdf": return add_upload(raw, file.filename) and lab.event(id)
             from . import ocr; ocr.open_picture(raw)
             f = lab.save_capture(new_id("f"), raw, ext[1:])
@@ -296,11 +298,11 @@ def make_app(eng: Engine) -> FastAPI:
     @app.post("/api/benches/{slug}/run")
     async def run(slug: str, b: dict = Body(...)):
         eng.benches.dir(slug); src = str(b.get("source", "")); cell = str(b.get("cell", "cell"))
-        task = asyncio.create_task(eng.benches.run(slug, cell, src, b.get("beside")))
+        rid = new_id("r"); task = asyncio.create_task(eng.benches.run(slug, cell, src, b.get("beside"), run=rid))
         def end(t):
-            if not t.cancelled() and t.exception(): lab.tell(type="run", bench=slug, cell=cell, run=None, part="error", text=str(t.exception()), name="Lab"); lab.tell(type="run", bench=slug, cell=cell, run=None, part="done", seconds=0, error=True)
+            if not t.cancelled() and t.exception(): lab.tell(type="run", bench=slug, cell=cell, run=rid, part="error", text=str(t.exception()), name="Lab"); lab.tell(type="run", bench=slug, cell=cell, run=rid, part="done", seconds=0, error=True)
         task.add_done_callback(end); eng.__dict__.setdefault("tasks", set()).add(task); task.add_done_callback(eng.tasks.discard)
-        return {"run": "started"}
+        return {"run": rid}
     @app.post("/api/benches/{slug}/interrupt")
     async def stop(slug: str): await eng.benches.interrupt(slug); return {"ok": True}
     @app.post("/api/benches/{slug}/restart")
@@ -320,7 +322,7 @@ def make_app(eng: Engine) -> FastAPI:
     @app.get("/instruments/{name}/{file:path}")
     def insf(name: str, file: str): return FileResponse(eng.instruments.file(name, file), headers={"Cache-Control": "no-cache"})
     @app.post("/api/instruments/{name}/data")
-    def insd(name: str, params: dict = Body(default={}, embed=True)): return {"data": eng.instruments.data(name, params)}
+    def insd(name: str, params: dict | None = Body(default=None, embed=True)): return eng.instruments.data(name, params or {})
 
     # ---- agent questions, settings, pairing, backup
     @app.get("/api/asks")
@@ -379,7 +381,6 @@ def make_app(eng: Engine) -> FastAPI:
             cur = eng.benches.get(b["bench"])
             if not await pool(eng.asks.ask, name, what, f"Put a note on “{cur['title']}”", str(b["text"])): raise PermissionError("The person said no, or didn't answer.")
             cur = eng.benches.get(b["bench"]); c = cur["canvas"]; y = max((n["y"] + n["height"] for n in c.get("nodes", [])), default=0) + 40
-            from .store import new_id
             c.setdefault("nodes", []).append({"id": new_id("n"), "type": "text", "x": 0, "y": int(y), "width": 420, "height": 220, "text": f"*Added by {name}*\n\n{b['text']}", "peira": {"by": f"agent:{name}"}})
             eng.benches.save(b["bench"], c, cur["cells"]); lab.tell(type="bench", bench=b["bench"]); return {"ok": True}
         raise NotFound("An agent can't do that.")
@@ -391,8 +392,10 @@ def make_app(eng: Engine) -> FastAPI:
     @app.get("/{path:path}")
     def web(path: str):
         p = (WEB / path).resolve()
+        if path == "instrument-frame.html" and p.is_file(): return FileResponse(p, headers={"Cache-Control": "no-cache", "Content-Security-Policy": FRAME_CSP, "Cross-Origin-Resource-Policy": "cross-origin"})
         if path and p.is_relative_to(WEB.resolve()) and p.is_file(): return FileResponse(p, headers={"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"})
         if not (WEB / "index.html").exists(): return Response("The interface hasn't been built. In the project folder: npm --prefix ui ci && npm --prefix ui run build", 503)
+        if path and not re.fullmatch(r"[\w/-]+", path): raise NotFound("There is no such file.")
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
     return app
 

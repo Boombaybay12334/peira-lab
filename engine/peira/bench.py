@@ -109,8 +109,8 @@ class Benches:
         k = self.kernels[slug] = {"km": km, "kc": kc, "lock": asyncio.Lock()}
         return k
 
-    async def run(self, slug, cell: str, source: str, beside: dict | None = None, by: str = "you") -> dict:
-        d = self.dir(slug); m = self.meta(d); run = new_id("r"); k = await self._kernel(slug); tell = self.lab.tell
+    async def run(self, slug, cell: str, source: str, beside: dict | None = None, by: str = "you", run: str | None = None) -> dict:
+        d = self.dir(slug); m = self.meta(d); run = run or new_id("r"); k = await self._kernel(slug); tell = self.lab.tell
         async with k["lock"]:
             kc = k["kc"]; t0 = time.perf_counter(); parts: list[dict] = []; error = ""; msg = kc.execute(source, store_history=True)
             tell(type="run", bench=slug, cell=cell, run=run, part="start")

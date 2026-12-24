@@ -8,7 +8,7 @@ export default {
   render({ model, el, signal }) {
     const style = document.createElement("style"); style.textContent = css;
     const box = document.createElement("div"); el.append(style, box);
-    const ask = () => model.send({ type: "data", params: { bench: model.get("bench") || "" } });
+    const ask = () => model.send({ bench: model.get("bench") || "" });
     const draw = ({ rows, layers }) => {
       box.replaceChildren();
       if (!rows.length) {
@@ -37,7 +37,7 @@ export default {
         box.append(p, s);
       }
     };
-    model.on("msg:custom", (m) => { if (m?.type === "data" && m.data) draw(m.data); });
+    model.on("msg:custom", (m) => { if (m?.rows) draw(m); });
     ask(); const t = setInterval(ask, 1500); signal?.addEventListener("abort", () => clearInterval(t)); return () => clearInterval(t);
   },
 };

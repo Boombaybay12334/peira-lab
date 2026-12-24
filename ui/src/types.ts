@@ -181,7 +181,7 @@ export interface Settings {
 }
 
 export type StreamMessage =
-  | { type: "event" | "tray" | "trail" | "library" | "progress" | "ask"; [k: string]: unknown }
+  | { type: "event" | "tray" | "trail" | "library" | "progress" | "ask" | "bench" | "tab" | "extension" | "problem"; [k: string]: unknown }
   | {
       type: "run";
       bench: string;

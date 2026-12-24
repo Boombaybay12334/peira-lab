@@ -131,7 +131,15 @@ e.catcher.sweep(Path({str(shots)!r}),0,s); e.catcher.sweep(Path({str(shots)!r}),
         while (l := p.stdout.readline()) and l.strip() != "go": pass
         time.sleep(.25 + k * .23); p.send_signal(signal.SIGKILL); p.wait()
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True); assert "end" in r.stdout, r.stderr
-    lab = Lab(home); lab.rebuild(); pages = sorted(e["source"].get("page") or 0 for e in lab.events(kinds=("kept",))); print(r.stdout, (home / "tray/tray.json").exists() and (home / "tray/tray.json").read_text(), (home / ".lab/done.txt").read_text(), [p.name for p in (home / "trails").iterdir()]); assert pages == [i * 2 + 1 for i in range(12)]
+    lab = Lab(home); lab.rebuild(); pages = sorted(e["source"].get("page") or 0 for e in lab.events(kinds=("kept",))); assert pages == [i * 2 + 1 for i in range(12)]
+
+
+def test_a_picture_that_goes_wrong_is_never_dropped(eng, tmp_path, monkeypatch):
+    d = tmp_path / "shots"; d.mkdir(); f = d / "Screenshot_20260622-121052_Notes.jpg"; f.write_bytes(shot(eng.lib.render(eng.ids["The Alpha Book"], 2, 800))); os.utime(f, (1, 1))
+    def bad(*a, **k): raise RuntimeError("boom")
+    monkeypatch.setattr(eng.catcher, "picture", bad); sizes = {}
+    for _ in range(5): eng.catcher.sweep(d, 0, sizes)
+    assert len(eng.catcher.tray()) == 1 and "boom" in eng.catcher.tray()[0]["reason"]
 
 
 def test_captions():

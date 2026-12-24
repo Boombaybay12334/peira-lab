@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const errors: string[] = [];
 function watch(page: Page) {
+  // Nothing may leave the laptop.
+  page.on("request", (r) => !/^(http:\/\/127\.0\.0\.1:4790\/|data:|blob:|about:)/.test(r.url()) && errors.push(`outside request: ${r.url()}`));
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 }
@@ -90,7 +92,7 @@ test("bench runs a cell, saves, and isolates instruments", async ({ page }) => {
   await expect.poll(async () => JSON.stringify((await log(page)).filter((l) => l.method === "PUT").at(-1)?.body ?? {})).toContain('"lr":1.05');
 
   // No network from inside the frame.
-  const inner = page.frames().find((f) => f.parentFrame() && f.url() === "about:srcdoc")!;
+  const inner = page.frames().find((f) => f.parentFrame() && f.url().endsWith("/instrument-frame.html"))!;
   const before = errors.length;
   const reached = await inner.evaluate(() => fetch("http://127.0.0.1:4790/api/state", { mode: "no-cors" }).then(() => true, () => false));
   expect(reached).toBe(false);
@@ -118,4 +120,52 @@ test("theme and first run", async ({ page }) => {
   await page.request.post("/api/_reset", { data: { empty: true } });
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Add books" })).toBeVisible();
+});
+
+test("bench by hand: move, add, connect, remove, undo, restore", async ({ page }) => {
+  await page.goto("/b/descent");
+  const note = page.locator('[data-node="note"]');
+  const before = (await note.boundingBox())!;
+  await page.mouse.move(before.x + 60, before.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 160, before.y + 64, { steps: 5 });
+  await page.mouse.up();
+  expect((await note.boundingBox())!.x).toBeGreaterThan(before.x + 80);
+  await note.focus();
+  await page.keyboard.press("ArrowRight");
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Note", exact: true }).click();
+  await page.getByLabel("Note text").fill("A new thought");
+  await page.getByLabel("Note text").blur();
+  await note.getByRole("button", { name: "Connect to another" }).click();
+  await page.locator('[data-node="cell"] .node-head').click();
+  await expect(page.locator(".edges path")).toHaveCount(2);
+
+  await note.focus();
+  await page.keyboard.press("Delete");
+  await expect(note).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(note).toHaveCount(1);
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const saved = JSON.stringify((await log(page)).filter((l) => l.method === "PUT").at(-1)?.body);
+  expect(saved).toContain("A new thought");
+
+  await page.getByRole("button", { name: "Earlier copies" }).click();
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("A new thought")).toHaveCount(0);
+});
+
+test("a captions file dropped on a moment goes to the captions", async ({ page }) => {
+  await page.goto("/t/linear-algebra");
+  const moment = page.locator(".moment-watched").first();
+  await expect(moment).toBeVisible();
+  const files = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["WEBVTT"], "lecture.vtt"));
+    return data;
+  });
+  await moment.dispatchEvent("drop", { dataTransfer: files });
+  await expect(page.getByText("Captions read: 214 lines, 2 moments matched")).toBeVisible();
+  expect((await log(page)).map((l) => l.path)).toEqual(["/api/trails/linear-algebra/captions"]);
 });

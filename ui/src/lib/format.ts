@@ -11,6 +11,12 @@ export function clock(ts: string | Date): string {
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Twelve-hour, for use under a heading that already says morning or evening. */
+export function shortClock(ts: string): string {
+  const d = new Date(ts);
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 function daysBetween(a: Date, b: Date): number {
   const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   return Math.round((day(b) - day(a)) / 86_400_000);
@@ -51,12 +57,8 @@ export function sessionTitle(s: Pick<Session, "start" | "end">, now = new Date()
   const day = ago >= 0 && ago < 7 ? weekday.format(shown)
     : shown.getFullYear() === now.getFullYear() ? `${weekday.format(shown)} ${dayMonth.format(shown)}`
     : dayMonthYear.format(shown);
-  const hm = (t: string) => {
-    const x = new Date(t);
-    return `${x.getHours() % 12 || 12}:${String(x.getMinutes()).padStart(2, "0")}`;
-  };
-  const start = hm(s.start);
-  const end = hm(s.end);
+  const start = shortClock(s.start);
+  const end = shortClock(s.end);
   return `${day} ${part}, ${start === end ? start : `${start} to ${end}`}`;
 }
 

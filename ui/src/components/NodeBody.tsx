@@ -7,6 +7,7 @@ import { CodeCell } from "./CodeCell";
 import { Instrument } from "./Instrument";
 
 export interface NodeContext {
+  slug: string;
   docs: Doc[];
   instruments: InstrumentInfo[];
   cells: Record<string, string>;
@@ -36,7 +37,7 @@ export function NodeBody({ node: n, ctx }: { node: CanvasNode; ctx: NodeContext 
   }
   if (p?.kind === "instrument" && p.name) {
     const info = ctx.instruments.find((i) => i.name === p.name);
-    return <Instrument name={p.name} state={p.state ?? {}} wantsData={!!info?.data} onSave={(state) => ctx.update(n.id, { peira: { ...p, state } })} />;
+    return <Instrument name={p.name} state={{ bench: ctx.slug, ...p.state }} wantsData={!!info?.data} onSave={({ bench: _bench, ...state }) => ctx.update(n.id, { peira: { ...p, state } })} />;
   }
   if (p?.kind === "page" && p.doc) {
     const total = ctx.docs.find((d) => d.id === p.doc)?.pages ?? p.page ?? 1;

@@ -250,11 +250,19 @@ class Catcher:
             if st.st_mtime < since and st.st_ctime < since: continue
             if sizes.get(p.name) != st.st_size or not st.st_size:  # still being copied: look again next time
                 sizes[p.name] = st.st_size; continue
+            data = p.read_bytes()
             try:
-                self.picture(p.read_bytes(), name=p.name, origin="tab")
-            except Exception:
+                self.picture(data, name=p.name, origin="tab")
+            except Exception as ex:
                 if time.time() - st.st_mtime < 60: continue  # perhaps half a file; give it a minute
-                self.lab.tell(type="problem", text=f"{p.name} can't be opened as a picture.")
+                n = sizes[("tries", p.name)] = sizes.get(("tries", p.name), 0) + 1
+                if n < 3: continue
+                # A picture is only ever finished with once it is on a page or in the tray. If neither works, it waits.
+                try: shot = ocr.open_picture(data)
+                except Exception: self.lab.tell(type="problem", text=f"{p.name} can't be opened as a picture.")
+                else:
+                    t, app = shot_name(p.name)
+                    self._to_tray(data, shot, "", app, t or now(), f"Something went wrong while placing it: {ex}"[:200], None, "", "tab")
             sizes.pop(p.name, None); self._done.add(p.name)
             with open(done_file, "a", encoding="utf8") as f: f.write(p.name + "\n")
 

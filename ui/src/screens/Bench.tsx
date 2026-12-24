@@ -99,7 +99,7 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
       void api.bench(slug).then((fresh) => {
         const theirs = normalise(fresh.canvas);
         const mine = latest.current.canvas;
-        const nodes = theirs.nodes.filter((n) => !mine.nodes.some((m) => m.id === n.id));
+        const nodes = theirs.nodes.filter((n) => String((n.peira as { by?: string } | undefined)?.by ?? "").startsWith("agent") && !mine.nodes.some((m) => m.id === n.id));
         const edges = theirs.edges.filter((e) => !mine.edges.some((m) => m.id === e.id));
         const added = Object.entries(fresh.cells ?? {}).filter(([k]) => !(k in latest.current.cells));
         if (!nodes.length && !edges.length && !added.length) return;
@@ -108,8 +108,12 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
         edit((c) => ({ ...c, nodes: [...c.nodes, ...nodes], edges: [...c.edges, ...edges] }));
       }, () => {});
     window.addEventListener("peira:allowed", merge);
-    return () => window.removeEventListener("peira:allowed", merge);
-  }, [slug, edit]);
+    const unhear = subscribe((m) => m.type === "bench" && m.bench === slug && merge());
+    return () => {
+      window.removeEventListener("peira:allowed", merge);
+      unhear();
+    };
+  }, [slug, edit, subscribe]);
 
   useEffect(() => subscribe((m) => {
     if (m.type !== "run" || m.bench !== slug) return;
@@ -239,7 +243,7 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
     }
   };
 
-  const ctx: NodeContext = { docs: docs.data ?? [], instruments: instruments.data ?? [], cells, outputs, setCell, runCell, update, editing, setEditing };
+  const ctx: NodeContext = { slug, docs: docs.data ?? [], instruments: instruments.data ?? [], cells, outputs, setCell, runCell, update, editing, setEditing };
   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
   const from = connecting && byId.get(connecting.from);
 

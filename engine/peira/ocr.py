@@ -32,8 +32,16 @@ def read(im: Image.Image, lang: str = "eng") -> str:
     elif w > 2600:
         g = g.resize((2200, round(g.height * 2200 / w)), Image.LANCZOS)
     buf = io.BytesIO(); g.save(buf, "PNG", compress_level=1)
-    r = subprocess.run([exe, "stdin", "stdout", "-l", lang, "--psm", "3"], input=buf.getvalue(), capture_output=True, timeout=90,
-                       env={**os.environ, "OMP_THREAD_LIMIT": "2"})
+    # One thread: with several, Tesseract can wait on itself for minutes when the computer is busy.
+    for limit in (45, 90):
+        try:
+            r = subprocess.run([exe, "stdin", "stdout", "-l", lang, "--psm", "3"], input=buf.getvalue(), capture_output=True, timeout=limit,
+                               env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    else:
+        raise NoReader("Reading this picture took too long.")
     if r.returncode:
         raise NoReader(r.stderr.decode(errors="ignore").strip()[:300])
     return r.stdout.decode("utf8", "ignore")

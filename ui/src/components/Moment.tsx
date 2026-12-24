@@ -1,6 +1,6 @@
 // One moment on the trail. Each kind has its own compact shape.
 import { api } from "../api";
-import { agentLabel, clock, duration, eventLabel, isCaptionFile, momentPicture, videoLink, safeUrl } from "../lib/format";
+import { agentLabel, duration, eventLabel, isCaptionFile, momentPicture, videoLink, safeUrl, shortClock } from "../lib/format";
 import { useDrop } from "../lib/hooks";
 import type { LabEvent } from "../types";
 
@@ -108,7 +108,7 @@ export function Moment({ event: e, broke, onOpen, onFiles }: MomentProps) {
   const extra = (e.files ?? []).filter((f) => api.captureUrl(f) !== momentPicture(e));
   return (
     <li id={`m-${e.id}`} className={`moment moment-${e.kind}${e.likely ? " likely" : ""}${drop.over ? " over" : ""}`} {...drop.props}>
-      <time dateTime={e.ts}>{clock(e.ts)}</time>
+      <time dateTime={e.ts}>{shortClock(e.ts)}</time>
       <div className="moment-body">
         <button className="cover" onClick={onOpen} aria-label={`Open: ${eventLabel(e)}`} />
         <Body e={e} broke={broke} />
