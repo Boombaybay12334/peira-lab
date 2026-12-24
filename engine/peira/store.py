@@ -31,6 +31,34 @@ class NotFound(Exception):
     pass
 
 
+class Rows:
+    """An answer that has already been read in full."""
+    def __init__(self, rows, rowcount, lastrowid): self.rows, self.rowcount, self.lastrowid = rows, rowcount, lastrowid
+    def fetchone(self): return self.rows.pop(0) if self.rows else None
+    def fetchall(self): r, self.rows = self.rows, []; return r
+    def __iter__(self): return iter(self.fetchall())
+
+
+class Index:
+    """One connection, one question at a time. Threads asking the same question at once would otherwise share, and
+    spoil, each other's half-read answers."""
+    def __init__(self, path: Path):
+        self.con = sqlite3.connect(path, check_same_thread=False, isolation_level=None); self.lock = threading.RLock()
+
+    def execute(self, sql: str, args=()) -> Rows:
+        with self.lock:
+            c = self.con.execute(sql, args); return Rows(c.fetchall(), c.rowcount, c.lastrowid)
+
+    def executemany(self, sql: str, args):
+        with self.lock: self.con.executemany(sql, args)
+
+    def executescript(self, sql: str):
+        with self.lock: self.con.executescript(sql)
+
+    def close(self):
+        with self.lock: self.con.close()
+
+
 class Lab:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or home())
@@ -56,7 +84,7 @@ class Lab:
 
     # ---- index
     def _open_db(self):
-        self.db = sqlite3.connect(self.root / ".lab/index.db", check_same_thread=False, isolation_level=None)
+        self.db = Index(self.root / ".lab/index.db")
         self.db.execute("pragma journal_mode=wal"); self.db.execute("pragma synchronous=normal")
         self.db.executescript("""
         create table if not exists meta(k text primary key, v text);

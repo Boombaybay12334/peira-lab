@@ -142,6 +142,18 @@ def test_a_picture_that_goes_wrong_is_never_dropped(eng, tmp_path, monkeypatch):
     assert len(eng.catcher.tray()) == 1 and "boom" in eng.catcher.tray()[0]["reason"]
 
 
+def test_many_threads_never_mix_answers(eng):
+    from concurrent.futures import ThreadPoolExecutor
+    ts = [eng.lab.create_trail(f"T{i}")["slug"] for i in range(8)]
+    for t in ts:
+        for k in range(5): eng.lab.add(t, "wrote", {"type": "note"}, text=t)
+    def look(i):
+        t = ts[i % 8]
+        if i % 50 == 0: eng.lab.add(t, "wrote", {"type": "note"}, text=t)
+        return {e["trail"] for e in eng.lab.events(trail=t)} == {t}
+    with ThreadPoolExecutor(12) as p: assert all(p.map(look, range(6000)))
+
+
 def test_captions():
     srt = b"1\r\n00:14:20,000 --> 00:14:25,500\r\n<i>The gradient</i> points uphill\r\n\r\n2\r\n00:14:26,000 --> 00:14:30,000\r\nso we walk the other way\r\n\r\n3\r\n00:20:00,000 --> 00:20:02,000\r\nlater\r\n"
     c = captions.parse(srt); assert c[0]["start"] == 860 and c[0]["text"] == "The gradient points uphill"
