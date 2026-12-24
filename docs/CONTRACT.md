@@ -88,10 +88,15 @@ Engine listens on `127.0.0.1:4777` only. Every request needs the token: cookie `
 | POST /api/pair/tab | → `{qr_svg,address,expires}` · POST /api/pair/extension → `{code}` · POST /api/pair/extension/claim `{code}` → `{token}` (the only call without a token; 5 tries, 2 minutes) |
 | POST /api/backup | → `{path}` |
 
+| GET /api/captures/{path} | a kept picture (path after `captures/`) |
+| GET /api/asks | `[{id,ts,agent,what:"run_code"\|"add_to_bench",title,detail}]` · POST /api/asks/{id} `{allow}`; stream message `{"type":"ask"}` |
+
+`/api/state` also returns `skipped_today` (screenshots ignored because they came from other apps), `agent`, `reader_ok`, `reader_help`, `meaning_status` (`off`, `needs download`, `preparing`, `ready`).
+
 ### Settings
 ```json
 {"screenshots_dir":"","reading_apps":["Samsung Notes","Notes","Chrome","Samsung Internet","Internet","YouTube","Coursera","Udemy","Kindle","Readest","Moon+ Reader","Adobe Acrobat","Drive"],
- "send_all_apps":false,"check_ins":false,"meaning_search":true,"theme":"dusk","screenshot_cutoff":0.4}
+ "send_all_apps":false,"check_ins":false,"meaning_search":true,"theme":"dusk","screenshot_cutoff":0.4,"sites":[],"agent":false,"ocr_language":"eng"}
 ```
 
 ## Tab link (the tab app talks to this, nothing else does)
@@ -99,7 +104,7 @@ A second listener on `0.0.0.0:4778`, on only while a tab is paired. Only these p
 The QR holds `peira://pair?h=<ip,ip>&p=4778&d=<device id>&k=<base64url 32-byte key>&n=<laptop name>`.
 Every body is `nonce(12) || AES-256-GCM ciphertext+tag`, additional data = `<device id>|<path>`. Header `X-Peira-Device: <device id>`.
 Plain contents: JSON header line (UTF-8, ends `\n`) then raw picture bytes. Header `{"t":<unix ms>,"id":"<uuid>","name":"Screenshot_….jpg","app":"Samsung Notes","taken":"ISO time"}`. The engine refuses `t` more than 14 days old or an `id` seen before (answers as if new: duplicates are fine).
-- `POST /tab/hello` header only → encrypted `{"ok":true,"name":"cachyos","apps":[…reading_apps],"send_all_apps":false}`
+- `POST /tab/hello` header only → encrypted `{"ok":true,"name":"laptop","apps":[…reading_apps],"send_all_apps":false}`
 - `POST /tab/keep` header + picture → encrypted `{"ok":true,"id":"<uuid>","placed":true,"title":"Dive into Deep Learning","page":281}` or `placed:false`
 Answers use the same envelope and additional data `<device id>|<path>|answer`.
 
