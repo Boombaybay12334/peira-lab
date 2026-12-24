@@ -16,5 +16,6 @@
 - `install.sh` on a real laptop
 
 ## Open
+- The first release: Actions, release, Run workflow (one click by the owner)
 - A stable signing key for the tab app, so updates install over the old one
 - A licence, if the project is meant to be used by others

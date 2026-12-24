@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs Peira Lab on this laptop, for this user only. Run it again to update. Nothing in ~/PeiraLab is touched.
+# With a file you already have: bash install.sh peira_lab-0.9.0-py3-none-any.whl
 set -euo pipefail
 repo=Boombaybay12334/peira-lab
 if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
@@ -12,12 +13,14 @@ if ! command -v uv >/dev/null; then
   if command -v pacman >/dev/null; then sudo pacman -S --needed uv; else echo "Please install uv first: https://docs.astral.sh/uv/"; exit 1; fi
 fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then gh release download -R "$repo" -p '*.whl' -D "$tmp"
+if [ $# -gt 0 ]; then cp "$1" "$tmp/"
+elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then gh release download -R "$repo" -p '*.whl' -D "$tmp"
 else
   url=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | grep -o 'https://[^"]*\.whl' | head -1) || true
   [ -n "${url:-}" ] || { echo "I can't see the release. If the project is private, run 'gh auth login' first."; exit 1; }
   curl -fsSL "$url" -o "$tmp/$(basename "$url")"
 fi
 uv tool install --force --python 3.13 "$(ls "$tmp"/*.whl)[all]"
+uv tool update-shell >/dev/null 2>&1 || true
 export PATH="$(uv tool dir --bin):$PATH"
 exec peira setup

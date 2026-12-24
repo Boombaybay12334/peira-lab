@@ -56,11 +56,14 @@ def open_(a):
 
 def setup(a):
     print("Peira Lab setup. Nothing here is final: everything can be changed later in the Lab.\n"); home().mkdir(parents=True, exist_ok=True)
-    doctor(a, quiet=True); u = Path.home() / ".config/systemd/user/peira-lab.service"
+    u = Path.home() / ".config/systemd/user/peira-lab.service"
+    ok = alive()
     if shutil.which("systemctl"):
         exe = shutil.which("peira") or f"{sys.executable} -m peira.cli"; u.parent.mkdir(parents=True, exist_ok=True); u.write_text(UNIT.format(exe=exe, path=os.environ.get("PATH", "")))
         ok = all(subprocess.run(["systemctl", "--user", *c], capture_output=True).returncode == 0 for c in (["daemon-reload"], ["enable", "peira-lab"], ["restart", "peira-lab"]))
-        print("The Lab now starts by itself with your laptop." if ok else "I couldn't make the Lab start by itself. Use: peira start")
+        print("The Lab now starts by itself with your laptop." if ok else "I couldn't make the Lab start by itself with your laptop. After a restart, use: peira start")
+    if not ok and not alive():
+        subprocess.Popen([sys.executable, "-m", "peira.cli", "start", "--quiet"], stdin=-3, stdout=-3, stderr=-3, start_new_session=True)
     for _ in range(60):
         if alive(): break
         time.sleep(0.5)
@@ -70,7 +73,7 @@ def setup(a):
         if p: r = call("POST", "/api/library", {"path": p}, 600); print(f"{len(r['added'])} added" + (f", {len(r['skipped'])} skipped" if r["skipped"] else "") + ". They're being read in now.")
         if input("Download the small search model, about 70 MB, so you can search by meaning? (y/N) ").strip().lower().startswith("y"):
             call("POST", "/api/meaning/download", {}, 900); print("Done.")
-    print("\nConnect the tab and the browser extension from Settings in the Lab. Opening it now."); open_(a)
+    print("\nConnect the tab and the browser extension from Settings in the Lab. Opening it now.\n"); doctor(a, quiet=True); open_(a)
 
 
 def doctor(a, quiet=False):

@@ -65,6 +65,8 @@ says whether a result could be luck, and a map where every place carries its sou
 `~/PeiraLab` holds everything: each trail is a folder with a readable `trail.md`. Add it to Obsidian if you like.
 `peira backup` makes a copy, one is made every week by itself, `peira restore FILE` brings one back. `peira doctor` checks the setup.
 
+To remove the program: `systemctl --user disable --now peira-lab; uv tool uninstall peira-lab`. Your files stay until you delete them.
+
 ## For agents (optional)
 Switch it on in Settings, then add the command `peira agent` as an MCP server. For Claude Code: `claude mcp add peira -- peira agent`
 

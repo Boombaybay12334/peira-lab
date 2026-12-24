@@ -1,7 +1,6 @@
 name: release
-# Push a tag such as v0.9.0 and everything a person installs is built, tested and put on one page.
-on:
-  push: { tags: ["v*"] }
+# Actions, release, Run workflow. Everything a person installs is built, tested and put on one page, under the version in engine/pyproject.toml.
+on: workflow_dispatch
 permissions: { contents: write }
 jobs:
   release:
@@ -22,5 +21,6 @@ jobs:
       - run: gradle -p tab-app :core:test :app:assembleDebug --no-daemon
       - run: |
           mkdir out && cp engine/dist/*.whl extension/dist/peira-lab-*.zip out/ && cp tab-app/app/build/outputs/apk/debug/app-debug.apk out/peira-lab-tab.apk && cp install.sh out/
-          gh release create "$GITHUB_REF_NAME" out/* --title "Peira Lab ${GITHUB_REF_NAME#v}" --notes "See the README for how to install it."
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' engine/pyproject.toml)
+          gh release create "v$V" out/* --target "$GITHUB_SHA" --title "Peira Lab $V" --notes "See the README for how to install it."
         env: { GH_TOKEN: "${{ github.token }}" }

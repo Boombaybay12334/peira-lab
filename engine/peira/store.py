@@ -36,6 +36,7 @@ class Lab:
         self.root = Path(root or home())
         for d in ("library/files", "captures", "tray", "trails", "benches", "instruments", "exports", ".lab"):
             (self.root / d).mkdir(parents=True, exist_ok=True)
+        self.root.chmod(0o700)  # other accounts on this computer have no business here
         self.settings = Settings(self.root)
         self.lock = threading.RLock()
         self.listeners: list[Callable[[dict], None]] = []
