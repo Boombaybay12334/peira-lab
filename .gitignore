@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+engine/peira/web/
+.gradle/
+build/
+local.properties
+*.apk
+*.zip
+test-results/
+playwright-report/
+.DS_Store
