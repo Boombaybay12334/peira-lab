@@ -5,4 +5,5 @@
 - Files in `~/PeiraLab` are the truth; `.lab/index.db` must always be rebuildable from them.
 - No private books, screenshots or paths in the repo. Tests make their own PDFs.
 - Tests: `cd engine && .venv/bin/python -m pytest -q`; `cd ui && npm run build && npx vitest run && node tests/real.mjs`; `cd extension && npm test && node e2e/reallab.mjs`
+- After changing `install.sh` or `peira setup`: `bash engine/tests/updates.sh`
 - Release: set the version in `engine/pyproject.toml` and `engine/peira/__init__.py`, then the person runs the release workflow (Actions, release, Run workflow).

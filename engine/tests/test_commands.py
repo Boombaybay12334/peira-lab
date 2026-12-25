@@ -39,6 +39,18 @@ def test_backup_and_restore(lab, tmp_path):
     assert (tmp_path / "Lab/trails/precious/trail.json").exists() and list(tmp_path.glob("Lab-before-restore-*"))
 
 
+def test_before_an_update(lab, tmp_path):
+    lab.call("POST", "/api/trails", {"title": "Precious"}); r = lab("before-update"); assert r.returncode == 0 and "-update.tar.gz" in r.stdout and len(list(tmp_path.glob("Lab-backups/*-update.tar.gz"))) == 1
+    s = lab.call("POST", "/api/benches", {"title": "Long training"})["slug"]; lab.call("POST", f"/api/benches/{s}/run", {"cell": "c1", "source": "import time; time.sleep(60)"})
+    for _ in range(150):
+        if lab.call("GET", "/api/state")["running"]: break
+        time.sleep(.1)
+    r = lab("before-update"); assert r.returncode == 3 and "Long training" in r.stdout and len(list(tmp_path.glob("Lab-backups/*-update.tar.gz"))) == 1
+    assert "stopped" in lab("stop").stdout and lab.proc.wait(15) in (0, -15)
+    for k in range(7): time.sleep(1.01); assert lab("before-update").returncode == 0  # also while the Lab is off
+    assert len(list(tmp_path.glob("Lab-backups/*-update.tar.gz"))) == 5
+
+
 def test_an_agent_can_look_only_when_let_in(lab):
     pytest.importorskip("mcp")
     from mcp import ClientSession, StdioServerParameters

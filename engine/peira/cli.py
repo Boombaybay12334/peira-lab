@@ -56,26 +56,53 @@ def open_(a):
     if not webbrowser.open(url): print(url)
 
 
+def stop(a):
+    if not alive(): print("The Lab isn't running."); return
+    call("POST", "/api/stop")
+    for _ in range(60):
+        if not alive(): print("The Lab has stopped."); return
+        time.sleep(0.25)
+    raise SystemExit("The Lab is still running.")
+
+
+NO, NOT_STARTED = 3, 4  # what install.sh listens for
+
+
+def before_update(a):
+    """Called by install.sh: nothing of the person's may be lost to an update."""
+    from .server import backup as b; from .store import Lab
+    if not home().exists(): return
+    busy = call("GET", "/api/state").get("running") or [] if alive() else []
+    if busy:
+        print(f"Code is still running on: {', '.join(busy)}. Updating stops it.")
+        if not sys.stdin.isatty() or not input("Go on? (y/N) ").strip().lower().startswith("y"): raise SystemExit(NO)
+    print("A copy of your Lab from before the update:", call("POST", "/api/backup", {"why": "update"}, 600)["path"] if alive() else b(Lab(), "update"))
+
+
 def setup(a):
     print("Peira Lab setup. Nothing here is final: everything can be changed later in the Lab.\n"); home().mkdir(parents=True, exist_ok=True)
     u = Path.home() / ".config/systemd/user/peira-lab.service"
     ok = alive()
     if shutil.which("systemctl"):
         exe = shutil.which("peira") or f"{sys.executable} -m peira.cli"; u.parent.mkdir(parents=True, exist_ok=True); u.write_text(UNIT.format(exe=exe, path=os.environ.get("PATH", "")))
+        if alive() and subprocess.run(["systemctl", "--user", "is-active", "--quiet", "peira-lab"], capture_output=True).returncode: stop(a)  # one started by hand would keep the port
         ok = all(subprocess.run(["systemctl", "--user", *c], capture_output=True).returncode == 0 for c in (["daemon-reload"], ["enable", "peira-lab"], ["restart", "peira-lab"]))
         print("The Lab now starts by itself with your laptop." if ok else "I couldn't make the Lab start by itself with your laptop. After a restart, use: peira start")
-    if not ok and not alive():
+    if not ok:
+        if alive(): stop(a)  # it may be the version from before
         subprocess.Popen([sys.executable, "-m", "peira.cli", "start", "--quiet"], stdin=-3, stdout=-3, stderr=-3, start_new_session=True)
     for _ in range(60):
         if alive(): break
         time.sleep(0.5)
-    else: raise SystemExit("The Lab didn't start. See: journalctl --user -u peira-lab, or run: peira start")
-    if sys.stdin.isatty():
+    else: print("The Lab didn't start. See: journalctl --user -u peira-lab, or run: peira start"); raise SystemExit(NOT_STARTED)
+    known = bool(call("GET", "/api/state")["library"])
+    if known: print("Your books, trails and settings are as they were.")
+    elif sys.stdin.isatty():
         p = input("\nWhere are your books? (a folder or a PDF, Enter to skip) ").strip()
         if p: r = call("POST", "/api/library", {"path": p}, 600); print(f"{len(r['added'])} added" + (f", {len(r['skipped'])} skipped" if r["skipped"] else "") + ". They're being read in now.")
         if input("Download the small search model, about 70 MB, so you can search by meaning? (y/N) ").strip().lower().startswith("y"):
             call("POST", "/api/meaning/download", {}, 900); print("Done.")
-    print("\nConnect the tab and the browser extension from Settings in the Lab. Opening it now.\n"); doctor(a, quiet=True); open_(a)
+    print("\nOpening the Lab.\n" if known else "\nConnect the tab and the browser extension from Settings in the Lab. Opening it now.\n"); doctor(a, quiet=True); open_(a)
 
 
 def doctor(a, quiet=False):
@@ -125,7 +152,7 @@ def new(a):
 
 def restore(a):
     f = Path(a.file).expanduser()
-    if alive(): raise SystemExit("Stop the Lab first: systemctl --user stop peira-lab")
+    if alive(): raise SystemExit("Stop the Lab first: peira stop")
     h = home(); keep = None
     with tarfile.open(f) as t:
         tops = {m.name.split("/")[0] for m in t.getmembers()}
@@ -142,7 +169,7 @@ def backup(a):
 
 def rebuild(a):
     from .store import Lab
-    if alive(): raise SystemExit("Stop the Lab first: systemctl --user stop peira-lab")
+    if alive(): raise SystemExit("Stop the Lab first: peira stop")
     l = Lab(); l.rebuild(); print("The index is rebuilt from your files.")
 
 
@@ -153,7 +180,7 @@ def mcp(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="peira", description="Peira Lab: read, watch and code without stopping to save anything."); p.add_argument("--version", action="version", version=__version__); s = p.add_subparsers(dest="cmd", required=True)
     def add(n, f, h, **k): q = s.add_parser(n, help=h, **k); q.set_defaults(f=f); return q
-    add("setup", setup, "first-time setup"); add("start", start, "start the Lab").add_argument("--quiet", action="store_true"); add("open", open_, "open the Lab's window"); add("doctor", doctor, "check that everything needed is there")
+    add("setup", setup, "first-time setup"); add("start", start, "start the Lab").add_argument("--quiet", action="store_true"); add("stop", stop, "stop the Lab"); add("before-update", before_update, "used by install.sh"); add("open", open_, "open the Lab's window"); add("doctor", doctor, "check that everything needed is there")
     q = add("run", run, "run a script and keep what happened"); q.add_argument("--alone", action="store_true", help="don't tie it to the page being read"); q.add_argument("command", nargs=argparse.REMAINDER)
     q = add("new", new, "make an instrument"); q.add_argument("what", choices=["instrument"]); q.add_argument("name")
     add("backup", backup, "save a copy of everything"); add("restore", restore, "bring a backup back").add_argument("file"); add("rebuild", rebuild, "rebuild the search index"); add("agent", mcp, "the agent door (used by agents, not by you)")
