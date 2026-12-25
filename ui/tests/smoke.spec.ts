@@ -32,7 +32,7 @@ test("home, trail and caption", async ({ page }) => {
   expect((await log(page)).find((l) => l.method === "PATCH")?.body).toEqual({ caption: "The step matters." });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("The step matters.")).toBeVisible();
+  await expect(page.locator(".moment .caption", { hasText: "The step matters." })).toBeVisible();
 
   await page.getByRole("button", { name: "Make a PEIRA draft" }).click();
   await expect(page.getByText("exports/deep-learning.md")).toBeVisible();
