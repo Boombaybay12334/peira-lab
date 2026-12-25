@@ -1,6 +1,6 @@
 """The engine's address on this laptop: 127.0.0.1:4777. Everything needs the token."""
 from __future__ import annotations
-import asyncio, hmac, io, json, os, re, secrets, shutil, tarfile, tempfile, time
+import asyncio, hmac, io, json, os, re, secrets, signal, shutil, tarfile, tempfile, time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,6 +16,7 @@ from .instruments import Instruments
 from .keep import Keeper
 from .library import Library
 from .review import Review
+from .scene import Scenes
 from .search import Meaning, Search
 from .store import Lab, NotFound, new_id, when
 from .tablink import TabLink
@@ -31,7 +32,7 @@ def csp(home: str) -> str:
     """Code may only come from the built interface: never from an instrument's folder, an upload or a kept picture."""
     code = f"{home}/assets/ {home}/pdfjs/"
     return (f"default-src 'none'; script-src {code} 'wasm-unsafe-eval'; worker-src {code}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-            f"connect-src 'self'; frame-src {home}/instrument-frame.html; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            f"connect-src 'self'; frame-src {home}/instrument-frame.html {home}/api/scenes/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 LOOK_ONLY = {"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"}  # for files that came from elsewhere
@@ -47,7 +48,8 @@ def backup(lab: Lab, why: str = "manual") -> Path:
     with lab.lock, tarfile.open(tmp, "w:gz", compresslevel=3) as t:
         t.add(lab.root, arcname=lab.root.name, filter=lambda i: None if "/.lab/index.db" in i.name or "/.lab/model" in i.name else i)
     tmp.rename(f); f.chmod(0o600)
-    for old in sorted(d.glob("*-auto.tar.gz"))[:-8]: old.unlink()
+    for kind, most in (("auto", 8), ("update", 5)):
+        for old in sorted(d.glob(f"*-{kind}.tar.gz"))[:-most]: old.unlink()
     return f
 
 
@@ -55,7 +57,7 @@ class Engine:
     def __init__(self, root: Path | None = None, port: int = PORT, tab_port: int | None = None):
         self.lab = Lab(root); self.port = port; self.token = get_token(self.lab.root); self.lib = Library(self.lab)
         self.catcher = Catcher(self.lab, self.lib); self.keeper = Keeper(self.lab, self.lib); self.meaning = Meaning(self.lab, self.lib)
-        self.search = Search(self.lab, self.lib, self.meaning); self.benches = Benches(self.lab, self.lib); self.instruments = Instruments(self.lab)
+        self.search = Search(self.lab, self.lib, self.meaning); self.benches = Benches(self.lab, self.lib); self.instruments = Instruments(self.lab); self.scenes = Scenes(self.lab, self.instruments, WEB)
         self.review = Review(self.lab); self.asks = Asks(self.lab); self.tab = TabLink(self.lab, self.catcher, **({"port": tab_port} if tab_port else {}))
         self.ext_file = self.lab.root / ".lab/extension.json"; self.ext = read_json(self.ext_file, {}); self.claim: dict | None = None
         self.codes: dict[str, float] = {}  # one-time codes that open a window
@@ -67,7 +69,7 @@ class Engine:
         c = secrets.token_urlsafe(24); self.codes[c] = time.time() + 60; return c
 
     def up(self):
-        self.waiting(); self.lib.start(); self.catcher.watch(); self.meaning.start(); self.tab.start()
+        self.waiting(); self.lib.start(); self.catcher.watch(); self.instruments.watch(); self.meaning.start(); self.tab.start()
         d = self.lab.root.parent / f"{self.lab.root.name}-backups"; last = max((p.stat().st_mtime for p in d.glob("*.tar.gz")), default=0) if d.exists() else 0
         if self.lab.trail_slugs() and time.time() - last > 7 * 86400: backup(self.lab, "auto")
 
@@ -80,14 +82,14 @@ class Engine:
             f.unlink(missing_ok=True)
 
     async def down(self):
-        self.catcher.stop(); self.lib.stop(); self.meaning._stop = True; self.meaning.wake.set(); self.tab.stop(); await self.benches.close()
+        self.catcher.stop(); self.instruments.stop(); self.lib.stop(); self.meaning._stop = True; self.meaning.wake.set(); self.tab.stop(); await self.benches.close()
 
     def state(self) -> dict:
         import shutil as sh
         ok = bool(sh.which("tesseract"))
         return {"version": __version__, "library": len(self.lib.docs), "trails": len(self.lab.trail_slugs()), "tray": len(self.catcher.tray()), "meaning_search": self.meaning.status == "ready",
                 "meaning_status": self.meaning.status, "tab": self.tab.state(), "extension": {"paired": bool(self.ext.get("token")), "last_seen": self.ext.get("last_seen")},
-                "screenshots_dir": self.lab.settings["screenshots_dir"], "skipped_today": self.catcher.skipped.get(f"{now():%Y-%m-%d}", 0), "agent": self.lab.settings["agent"],
+                "screenshots_dir": self.lab.settings["screenshots_dir"], "skipped_today": self.catcher.skipped.get(f"{now():%Y-%m-%d}", 0), "agent": self.lab.settings["agent"], "running": self.benches.running(),
                 "reader_ok": ok, "reader_help": "" if ok else "Pictures can't be read yet. In a terminal: sudo pacman -S tesseract tesseract-data-eng"}
 
 
@@ -384,6 +386,12 @@ def make_app(eng: Engine) -> FastAPI:
     def insf(name: str, file: str): return FileResponse(eng.instruments.file(name, file), headers={"Cache-Control": "no-cache", **LOOK_ONLY})
     @app.post("/api/instruments/{name}/data")
     def insd(name: str, params: dict | None = Body(default=None, embed=True)): return eng.instruments.data(name, params or {})
+    @app.post("/api/instruments/{name}/scene")
+    def scene(name: str, b: dict = Body(...)): return eng.scenes.make(name, b.get("state") or {}, b.get("title") or "", b.get("sources"), b.get("guessed"), b.get("replies"), b.get("theme") or "dusk", b.get("look"))
+    @app.get("/api/scenes/{id}")
+    def scene_page(id: str): return FileResponse(eng.scenes.dir(id) / "scene.html", headers={"Cache-Control": "no-store", "Content-Security-Policy": FRAME_CSP + "; font-src data:"})
+    @app.put("/api/scenes/{id}/still")
+    def scene_still(id: str, png: str = Body(..., embed=True)): return eng.scenes.still(id, png)
 
     # ---- agent questions, settings, pairing, backup
     @app.get("/api/asks")
@@ -419,7 +427,11 @@ def make_app(eng: Engine) -> FastAPI:
         eng.claim = None; eng.ext = {"token": secrets.token_urlsafe(32), "since": iso(), "last_seen": iso()}; write_atomic(eng.ext_file, json.dumps(eng.ext)); eng.ext_file.chmod(0o600)
         lab.tell(type="extension", paired=True); return {"token": eng.ext["token"]}
     @app.post("/api/backup")
-    def bk(): return {"path": str(backup(lab))}
+    def bk(b: dict | None = Body(default=None)): return {"path": str(backup(lab, "update" if (b or {}).get("why") == "update" else "manual"))}
+    @app.post("/api/stop")
+    async def quit_(req: Request):
+        if not same(req.headers.get("x-peira-token"), eng.token): raise PermissionError("Only the peira command can do this.")
+        asyncio.get_running_loop().call_later(0.2, os.kill, os.getpid(), signal.SIGTERM); return {"ok": True}
 
     # ---- code run in a terminal, and the agent door (both come through the peira command, with the owner's token)
     @app.post("/api/code")

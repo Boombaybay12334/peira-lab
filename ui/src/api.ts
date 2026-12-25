@@ -156,6 +156,10 @@ export const api = {
     if (!res.ok) throw new ApiError(`The instrument "${name}" could not be loaded.`, res.status);
     return res.text();
   },
+  makeScene: (name: string, scene: { state: Record<string, unknown>; title: string; sources: string[]; guessed: string[]; replies: { ask: unknown; answer: unknown }[]; theme: string; look: Record<string, string> }) =>
+    post<{ id: string; path: string; title: string }>(`/api/instruments/${e(name)}/scene`, scene),
+  sceneUrl: (id: string) => `/api/scenes/${e(id)}`,
+  saveStill: (id: string, png: string) => put<{ path: string }>(`/api/scenes/${e(id)}/still`, { png }),
   instrumentData: (name: string, params: unknown) => post<unknown>(`/api/instruments/${e(name)}/data`, { params }),
 
   downloadMeaning: () => post<{ ok: boolean }>("/api/meaning/download"),

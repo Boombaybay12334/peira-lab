@@ -59,7 +59,9 @@ What it can't place waits in the **Tray**. Nothing disappears silently.
 
 **Benches** put pages, code, plots and instruments on one sheet. Three instruments come with it: a training view, a comparison that
 says whether a result could be luck, and a map where every place carries its source. Make your own with `peira new instrument "name"`.
-**Make a PEIRA draft** turns a trail into Markdown for you to finish. It never publishes.
+They live in `~/PeiraLab/instruments`, and the bench shows your changes each time you save the file.
+
+**Make a PEIRA draft** turns a trail into Markdown for you to finish. **Export** on an instrument turns it into a scene: one page that holds everything it needs, with its sources, what is guessed, and a still picture for phones. Your Python doesn't travel with it, only the answers it gave on your bench. Neither ever publishes anything.
 
 ## What it never does
 - Record or watch your screen. The tab app only looks at new files in the Screenshots folder.
@@ -73,6 +75,9 @@ says whether a result could be luck, and a map where every place carries its sou
 `peira backup` makes a copy, one is made every week by itself, `peira restore FILE` brings one back. `peira doctor` checks the setup.
 
 To remove the program: `systemctl --user disable --now peira-lab; uv tool uninstall peira-lab`. Your files stay until you delete them.
+
+## Updating
+Run `install.sh` again. It copies your Lab first, and if the new version doesn't start it puts back the one you had. To go back yourself: `bash ~/.local/share/peira-lab/install.sh --undo`. That changes the program only; nothing you kept since is lost.
 
 ## For agents (optional)
 Switch it on in Settings, then add the command `peira agent` as an MCP server. For Claude Code: `claude mcp add peira -- peira agent`

@@ -190,7 +190,8 @@ export interface Bench {
 }
 export interface Version { id: string; ts: string }
 export interface Environment { path: string; label: string; current: boolean }
-export interface InstrumentInfo { name: string; title: string; about: string; builtin: boolean; data: boolean }
+/** `changed`: when its files were last saved. */
+export interface InstrumentInfo { changed?: number; name: string; title: string; about: string; builtin: boolean; data: boolean }
 
 export interface Settings {
   screenshots_dir: string;
@@ -204,7 +205,7 @@ export interface Settings {
 }
 
 export type StreamMessage =
-  | { type: "event" | "tray" | "trail" | "library" | "progress" | "ask" | "bench" | "tab" | "extension" | "problem"; [k: string]: unknown }
+  | { type: "event" | "tray" | "trail" | "library" | "progress" | "ask" | "bench" | "instrument" | "tab" | "extension" | "problem"; [k: string]: unknown }
   | {
       type: "run";
       bench: string;

@@ -38,6 +38,7 @@ export default {
       }
     };
     model.on("msg:custom", (m) => { if (m?.rows) draw(m); });
-    ask(); const t = setInterval(ask, 1500); signal?.addEventListener("abort", () => clearInterval(t)); return () => clearInterval(t);
+    ask(); if (model.get("published")) return;
+    const t = setInterval(ask, 1500); signal?.addEventListener("abort", () => clearInterval(t)); return () => clearInterval(t);
   },
 };

@@ -99,6 +99,41 @@ def test_bench_versions(eng, web):
     assert web.put(f"/api/benches/{s}", json={"canvas": c, "cells": {"../evil": "x"}}).status_code == 400
 
 
+def test_a_saved_instrument_is_noticed(eng, web):
+    from pathlib import Path
+    made = web.post("/api/instruments", json={"name": "Mine"}).json(); f = Path(made["path"]) / "index.js"; heard = []; eng.lab.listeners.append(heard.append); time.sleep(1.4); heard.clear()
+    before = next(i["changed"] for i in web.get("/api/instruments").json() if i["name"] == "mine"); f.write_text(f.read_text() + "\n// saved")
+    for _ in range(60):
+        if any(m == {"type": "instrument", "name": "mine"} for m in heard): break
+        time.sleep(.05)
+    else: raise AssertionError(heard)
+    assert next(i["changed"] for i in web.get("/api/instruments").json() if i["name"] == "mine") > before
+    heard.clear(); time.sleep(1.4); assert not [m for m in heard if m["type"] == "instrument"]  # once, not for ever
+
+
+def test_a_scene_holds_everything_and_gives_nothing_away(eng, web):
+    import peira.server as srv
+    if not (srv.WEB / "instrument-frame.html").exists(): pytest.skip("the interface isn't built")
+    r = web.post("/api/instruments/map/scene", json={"title": "Road </script><b>north", "state": {"text": "Pella @ 1, 2 | Arrian </script><script>alert(1)</script>", "bench": "my-private-bench"}, "sources": ["Arrian 1.11", " "], "guessed": ["Tyre"],
+        "replies": [{"ask": {"bench": "my-private-bench", "n": 1}, "answer": [1]}], "look": {"ground": "rgb(1, 2, 3)"}}).json()
+    p = open(r["path"]).read(); assert "my-private-bench" not in p and str(eng.lab.root) not in p and p.count("</script>") == 2 and "<b>north" not in p
+    body = json.loads(p.split('id="scene">')[1].split("</script>")[0]); assert body["state"]["published"] is True and body["sources"] == ["Arrian 1.11"] and body["replies"] == [{"ask": {"bench": "", "n": 1}, "answer": [1]}]
+    assert "default-src 'none'" in p and "http://" not in p.replace("http://www.w3.org", "") and "https://" not in p.replace(body["source"], "")
+    got = web.get(f"/api/scenes/{r['id']}"); assert got.status_code == 200 and got.headers["content-security-policy"].startswith("sandbox allow-scripts;")
+    import io; from PIL import Image; b = io.BytesIO(); Image.new("RGB", (4, 4)).save(b, "PNG")
+    assert web.put(f"/api/scenes/{r['id']}/still", json={"png": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()}).json()["path"].endswith("still.png")
+    assert web.put(f"/api/scenes/{r['id']}/still", json={"png": "data:text/html;base64,PGI+"}).status_code == 400
+    for bad in ("%2e%2e", "..%2fbenches", "nothing"): assert web.get(f"/api/scenes/{bad}").status_code == 404
+    assert web.post("/api/instruments/map/scene", json={"state": {"text": "x" * 21_000_000}}).status_code == 400
+
+
+def test_an_instruments_python_travels_as_answers(eng, web):
+    import peira.server as srv
+    if not (srv.WEB / "instrument-frame.html").exists(): pytest.skip("the interface isn't built")
+    web.post("/api/instruments", json={"name": "Squares"}); r = web.post("/api/instruments/squares/scene", json={"state": {"n": 4}}).json()
+    p = open(r["path"]).read(); body = json.loads(p.split('id="scene">')[1].split("</script>")[0]); assert body["state"]["data"][-1] == {"x": 3, "y": 9} and "def data" not in p
+
+
 def test_agent_door(eng, web):
     assert web.post("/api/agent/run_code", json={"source": "1"}).status_code == 403
     web.put("/api/settings", json={"agent": True}); import threading

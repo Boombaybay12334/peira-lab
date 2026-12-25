@@ -149,6 +149,10 @@ class Benches:
         tell(type="run", bench=slug, cell=cell, run=run, part="done", seconds=out["seconds"], error=bool(error))
         return out
 
+    def running(self) -> list[str]:
+        """Titles of the benches where code is running right now."""
+        return [self.meta(self.dir(s))["title"] for s, k in list(self.kernels.items()) if k["lock"].locked()]
+
     async def interrupt(self, slug):
         if slug in self.kernels: await self.kernels[slug]["km"].interrupt_kernel()
 

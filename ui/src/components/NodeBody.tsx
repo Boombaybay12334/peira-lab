@@ -15,6 +15,9 @@ export interface NodeContext {
   setCell: (cell: string, source: string) => void;
   runCell: (nodeId: string, cell: string) => void;
   update: (id: string, change: Partial<CanvasNode>) => void;
+  /** The instrument being made into a scene. */
+  publishing: string | null;
+  setPublishing: (id: string | null) => void;
   editing: string | null;
   setEditing: (id: string | null) => void;
 }
@@ -41,7 +44,8 @@ export function NodeBody({ node: n, ctx }: { node: CanvasNode; ctx: NodeContext 
   }
   if (p?.kind === "instrument" && p.name) {
     const info = ctx.instruments.find((i) => i.name === p.name);
-    return <Instrument name={p.name} state={{ bench: ctx.slug, ...p.state }} wantsData={!!info?.data} onSave={({ bench: _bench, ...state }) => ctx.update(n.id, { peira: { ...p, state } })} />;
+    // A new key when its files are saved: the frame starts again, with everything that was set still set.
+    return <Instrument key={`${p.name}:${info?.changed ?? 0}`} name={p.name} title={nodeTitle(n, ctx)} publishing={ctx.publishing === n.id} onPublished={() => ctx.setPublishing(null)} state={{ bench: ctx.slug, ...p.state }} wantsData={!!info?.data} onSave={({ bench: _bench, ...state }) => ctx.update(n.id, { peira: { ...p, state } })} />;
   }
   if (p?.kind === "page" && p.doc) {
     const total = ctx.docs.find((d) => d.id === p.doc)?.pages ?? p.page ?? 1;

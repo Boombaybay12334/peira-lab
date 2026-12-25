@@ -124,3 +124,6 @@ The idea is a cut through the earth of what you have read. `ui/src/styles.css` h
 - `GET /api/library/{id}/find?q=` → `{pages:[{page,snippet_html}]}`, in page order; the phrase if the book has it, otherwise pages with all the words.
 - Asks also carry `lines`. More than 20,000 characters, or a fourth waiting question, is refused.
 - The instrument frame's `init` message also carries `look` (colours) and `fonts`.
+- Instruments: the stream sends `{type:"instrument", name}` when one of the person's instruments is saved; `changed` in the list is when. The bench starts its frame again with the saved state.
+- Scenes: `POST /api/instruments/{name}/scene` `{state,title,sources,guessed,replies:[{ask,answer}],theme,look}` → `{id,path,title}`, writing `exports/<id>/scene.html`. `GET /api/scenes/{id}` shows it (sealed), `PUT /api/scenes/{id}/still` `{png}` saves `still.png` beside it. In a scene the instrument finds `published: true` in its model and should leave out its controls; `model.send(x)` is answered from `replies` when the same question was asked on the bench. An instrument may export `credits(state)` → `{sources:[],guessed:[]}` to fill in the form. The bench's name is blanked.
+- `/api/state` also carries `running`: titles of benches where code is running. `POST /api/backup` takes `{why:"update"}`. `POST /api/stop` (header token only) stops the Lab.

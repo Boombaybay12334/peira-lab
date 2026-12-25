@@ -9,7 +9,11 @@ html,body{margin:0;height:100%;background:transparent;color:var(--text);font:17p
 #el{box-sizing:border-box;min-height:100%;padding:12px}
 button,input,select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:4px}
 input[type=range]{accent-color:var(--amber);border:0;background:none}
-:focus-visible{outline:2px solid var(--amber);outline-offset:2px}`;
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.scene,.scene body{background:var(--ground);height:auto}
+.scene #el{min-height:0;padding:16px}
+footer{padding:0 16px 14px;color:var(--quiet);font-size:16px}
+footer p{margin:4px 0;overflow-wrap:anywhere}`;
 
 /** @param {string} frameScript */
 export function buildFrame(frameScript) {

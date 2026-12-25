@@ -47,11 +47,12 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
   const [editing, setEditing] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<{ from: string; x?: number; y?: number } | null>(null);
   const [panel, setPanel] = useState<"add" | "versions" | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const docs = useLoad(() => api.library(), [], ["library"]);
-  const instruments = useLoad(() => api.instruments(), []);
+  const instruments = useLoad(() => api.instruments(), [], ["instrument"]);
   const environments = useLoad(() => api.environments().catch(() => []), [slug]);
   const stage = useRef<HTMLDivElement>(null);
 
@@ -243,7 +244,7 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
     }
   };
 
-  const ctx: NodeContext = { slug, docs: docs.data ?? [], instruments: instruments.data ?? [], cells, outputs, setCell, runCell, update, editing, setEditing };
+  const ctx: NodeContext = { slug, publishing, setPublishing, docs: docs.data ?? [], instruments: instruments.data ?? [], cells, outputs, setCell, runCell, update, editing, setEditing };
   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
   const from = connecting && byId.get(connecting.from);
 
@@ -403,6 +404,7 @@ function Surface({ bench, onRestored }: { bench: Bench; onRestored: () => Promis
                 ) : (
                   <span>{nodeTitle(n, ctx)}</span>
                 )}
+                {n.peira?.kind === "instrument" && <button className="node-act" aria-label="Make a PEIRA scene from this" title="Make a PEIRA scene from this" onClick={() => setPublishing(n.id)}>Export</button>}
                 <button className="node-act" aria-label="Connect to another" onClick={() => setConnecting({ from: n.id })}>Link</button>
                 <button className="node-act" aria-label="Remove from the bench" onClick={() => remove(n)}>×</button>
               </div>

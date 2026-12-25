@@ -28,6 +28,9 @@ export default {
       s.innerHTML = `<line x1="20" x2="580" y1="22" y2="22" stroke="currentColor" stroke-opacity=".25"/><line x1="300" x2="300" y1="6" y2="38" stroke="currentColor"/><line x1="${X(r.lo)}" x2="${X(r.hi)}" y1="22" y2="22" style="stroke:var(--amber)" stroke-width="6" stroke-linecap="round"/><circle cx="${X(r.diff)}" cy="22" r="7" style="fill:var(--amber)"/><text x="300" y="53" text-anchor="middle">no difference</text>`; out.append(s);
       add("This only covers the items you gave it. A different data split or training seed adds more doubt.");
     };
-    t.oninput = () => { model.set("text", t.value); model.save_changes(); go(); }; el.append(st, l, t, out); go();
+    t.oninput = () => { model.set("text", t.value); model.save_changes(); go(); }; if (model.get("published")) {
+      const d = document.createElement("details"), s = document.createElement("summary"), p = document.createElement("pre"); s.textContent = "The scores: old, new"; p.textContent = t.value; d.append(s, p); el.append(st, out, d); return go();
+    }
+    el.append(st, l, t, out); go();
   },
 };
