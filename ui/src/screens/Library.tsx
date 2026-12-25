@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { Trace } from "../components/Trace";
 import { Empty, Resource } from "../components/ui";
-import { plural } from "../lib/format";
+import { dayName, plural } from "../lib/format";
 import { useDrop, useLoad, useTitle } from "../lib/hooks";
 import { useLab } from "../lib/store";
 import type { AddResult, Doc } from "../types";
@@ -58,7 +59,8 @@ export function Library() {
       )}
       <Resource res={docs}>
         {(list) => {
-          const shown = list.filter((d) => !hidden.has(d.id));
+          // What was read last comes first; the rest by name.
+          const shown = list.filter((d) => !hidden.has(d.id)).sort((a, b) => (Date.parse(b.last ?? "") || 0) - (Date.parse(a.last ?? "") || 0) || a.title.localeCompare(b.title));
           return shown.length ? (
             <ul className="shelf">
               {shown.map((d) => <Book key={d.id} doc={d} reload={docs.reload} />)}
@@ -84,6 +86,7 @@ function Book({ doc: d, reload }: { doc: Doc; reload: () => void }) {
   return (
     <li className={d.missing ? "book missing" : "book"}>
       {d.missing ? <div className="book-cover">{cover}</div> : <Link className="book-cover" to={`/read/${d.id}`} aria-label={`Read ${d.title}`}>{cover}</Link>}
+      {d.trace && !d.missing && <Trace of={d.trace} />}
       {renaming ? (
         <input
           aria-label="Book title"
@@ -98,7 +101,7 @@ function Book({ doc: d, reload }: { doc: Doc; reload: () => void }) {
       ) : (
         <h2>{d.title}</h2>
       )}
-      <p className="quiet">{plural(d.pages, "page")}</p>
+      <p className="quiet">{plural(d.pages, "page")}{d.last ? `, last read ${dayName(d.last)}` : ""}</p>
       {!d.ready && !d.missing && (
         <p className="quiet">
           <progress max={100} value={pct} aria-label={`Reading in ${d.title}`} />

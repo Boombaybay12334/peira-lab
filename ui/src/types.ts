@@ -45,7 +45,26 @@ export interface LabEvent {
   code?: Code | null;
 }
 
+/** Which pages of one document have been read and kept, for drawing it. */
+export interface Trace {
+  doc: string;
+  title: string;
+  pages: number;
+  kept: number[];
+  read: [number, number][];
+  likely: [number, number][];
+  /** The page last touched. */
+  at?: number | null;
+}
 export interface Trail {
+  /** Which earth the trail lies on, 0 to 5. */
+  ground?: number | null;
+  traces?: Trace[];
+  /** The last thing marked or written by the person. */
+  said?: { text: string; page?: number | null; id: string; mark: boolean } | null;
+  /** Where to carry on. */
+  spot?: Source | null;
+  last?: LabEvent | null;
   slug: string;
   title: string;
   kind: TrailKind;
@@ -83,6 +102,7 @@ export interface Ask {
   what: "run_code" | "add_to_bench";
   title: string;
   detail: string;
+  lines?: number;
 }
 
 export interface TrayItem {
@@ -98,6 +118,9 @@ export interface TrayItem {
 export interface Placement { trail?: string; new_trail_title?: string; doc?: string; page?: number; caption?: string }
 
 export interface Doc {
+  ground?: number;
+  trace?: Trace;
+  last?: string | null;
   id: string;
   title: string;
   pages: number;

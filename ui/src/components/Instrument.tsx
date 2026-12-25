@@ -2,6 +2,25 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { isFromFrame } from "../lib/afm";
 import { useLab } from "../lib/store";
+import read from "@fontsource/alegreya/files/alegreya-latin-400-normal.woff2?url";
+import ui from "@fontsource/gfs-neohellenic/files/gfs-neohellenic-latin-400-normal.woff2?url";
+
+// The frame has no network, so its letters are handed to it.
+let letters: Promise<{ name: string; data: ArrayBuffer }[]> | null = null;
+const fonts = () => (letters ??= Promise.all(([["GFS Neohellenic", ui], ["Alegreya", read]] as const).map(async ([name, url]) => ({ name, data: await (await fetch(url)).arrayBuffer() }))).catch(() => []));
+
+/** The colours of the ground the instrument stands on. */
+function look(el: Element) {
+  const probe = document.createElement("i");
+  el.append(probe);
+  const out: Record<string, string> = {};
+  for (const name of ["ground", "raised", "line", "text", "quiet", "amber"]) {
+    probe.style.color = `var(--${name})`;
+    out[name] = getComputedStyle(probe).color;
+  }
+  probe.remove();
+  return out;
+}
 
 interface Props {
   name: string;
@@ -31,7 +50,7 @@ export function Instrument({ name, state, wantsData, onSave }: Props) {
           const source = await api.instrumentSource(name);
           const initial = { ...latest.current.state };
           if (latest.current.wantsData) initial.data = await api.instrumentData(name, initial);
-          send({ type: "init", source, state: initial, theme: latest.current.theme });
+          send({ type: "init", source, state: initial, theme: latest.current.theme, look: look(frame.current!.parentElement!), fonts: await fonts() });
         } catch (err) {
           setError((err as Error).message);
         }
@@ -52,7 +71,7 @@ export function Instrument({ name, state, wantsData, onSave }: Props) {
   }, [name, fail]);
 
   useEffect(() => {
-    frame.current?.contentWindow?.postMessage({ type: "theme", theme }, "*");
+    frame.current?.contentWindow?.postMessage({ type: "theme", theme, look: look(frame.current.parentElement!) }, "*");
   }, [theme]);
 
   if (stopped) return <p className="notice">This instrument tried to leave its frame, so it was stopped.</p>;

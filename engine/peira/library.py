@@ -13,6 +13,8 @@ PDFIUM = threading.Lock()  # PDFium must only ever be used by one thread at a ti
 
 def clean(t: str) -> str:
     t = unicodedata.normalize("NFKC", t).replace("\r", "").replace("\ufffe", "-").replace("\u00ad", "")
+    t = re.sub(r"\x02\s*", "", t)  # PDFium's mark for a word cut in two at the end of a line
+    t = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", t)
     return re.sub(r"(\w)-\n(\w)", r"\1\2", t)
 
 
@@ -187,6 +189,7 @@ class Library:
             tp = page.get_textpage(); out = []; cur = ""; box = None
             for i in range(tp.count_chars()):
                 c = tp.get_text_range(i, 1)
+                if c == "\x02": continue
                 if not c.strip():
                     if cur: out.append((cur, box))
                     cur, box = "", None

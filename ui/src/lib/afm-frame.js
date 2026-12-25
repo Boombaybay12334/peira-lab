@@ -90,6 +90,11 @@ function bootFrame(win) {
   const abort = new AbortController();
   let host = null;
 
+  const wear = (data) => {
+    win.document.documentElement.dataset.theme = data.theme;
+    for (const [name, colour] of Object.entries(data.look || {})) win.document.documentElement.style.setProperty("--" + name, colour);
+  };
+
   win.addEventListener("error", (event) => post({ type: "error", message: String(event.message) }));
   win.addEventListener("unhandledrejection", (event) => post({ type: "error", message: String((event.reason && event.reason.message) || event.reason) }));
   win.addEventListener("message", async (event) => {
@@ -97,7 +102,8 @@ function bootFrame(win) {
     const data = event.data || {};
     if (data.type === "init" && !host) {
       host = createModel(data.state, post);
-      win.document.documentElement.dataset.theme = data.theme;
+      wear(data);
+      for (const font of data.fonts || []) win.document.fonts.add(new win.FontFace(font.name, font.data));
       const url = win.URL.createObjectURL(new win.Blob([data.source], { type: "text/javascript" }));
       try {
         const module = await import(url);
@@ -108,7 +114,7 @@ function bootFrame(win) {
       }
     } else if (data.type === "change" && host) host.receive(data.changes);
     else if (data.type === "custom" && host) host.message(data.content);
-    else if (data.type === "theme") win.document.documentElement.dataset.theme = data.theme;
+    else if (data.type === "theme") wear(data);
   });
   win.addEventListener("pagehide", () => abort.abort());
   post({ type: "ready" });

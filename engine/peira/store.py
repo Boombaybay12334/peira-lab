@@ -2,7 +2,7 @@
 
 Truth: trails/<slug>/events.jsonl, library/library.json, tray/tray.json. Index: .lab/index.db."""
 from __future__ import annotations
-import json, re, secrets, shutil, sqlite3, threading, unicodedata
+import json, re, secrets, shutil, sqlite3, threading, unicodedata, zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
@@ -152,10 +152,19 @@ class Lab:
             while (self.root / "trails" / slug).exists():
                 slug = f"{base}-{n}"; n += 1
             t = {"slug": slug, "title": title, "kind": kind if kind in ("book", "course", "topic", "project") else "topic",
-                 "created": iso(), "sources": [source] if source else []}
+                 "created": iso(), "sources": [source] if source else [], "ground": self._fresh_ground()}
             self.save_trail(t)
             (self.root / "trails" / slug / "events.jsonl").touch()
             return t
+
+    def _fresh_ground(self) -> int:
+        """The kind of earth used least so far, so neighbouring trails look different."""
+        used = [self.ground(self.trail(s)) for s in self.trail_slugs()]
+        return min((1, 5, 2, 4, 0, 3), key=used.count)
+
+    @staticmethod
+    def ground(t: dict) -> int:
+        g = t.get("ground"); return g if g in range(6) else zlib.crc32(t["slug"].encode()) % 6
 
     def trail_for(self, source: str, title: str, kind: str) -> dict:
         """The trail that already holds this source (a document id, a course, a site), or a new one."""

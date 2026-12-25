@@ -3,9 +3,9 @@ export const CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:";
 
 const FRAME_STYLE = `
-:root{color-scheme:dark;--ground:#1b120d;--raised:#261a13;--line:#3d2c21;--text:#f1e4ce;--quiet:#c3ae92;--amber:#e8a063}
-:root[data-theme=day]{color-scheme:light;--ground:#efe3cf;--raised:#f7eedd;--line:#d3c0a2;--text:#2a1b12;--quiet:#6d5644;--amber:#a4551c}
-html,body{margin:0;height:100%;background:transparent;color:var(--text);font:15px system-ui,sans-serif}
+:root{color-scheme:dark;--ground:#2b3845;--raised:#394551;--line:#4d5760;--text:#f1e4ce;--quiet:#d2bfa3;--amber:#eda868}
+:root[data-theme=day]{color-scheme:light;--ground:#a9b9c0;--raised:#c0cbcd;--line:#8c999d;--text:#1d110a;--quiet:#3f2a1b;--amber:#6b1f0d}
+html,body{margin:0;height:100%;background:transparent;color:var(--text);font:17px/1.4 "GFS Neohellenic",system-ui,sans-serif;word-spacing:-.06em}
 #el{box-sizing:border-box;min-height:100%;padding:12px}
 button,input,select{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:4px}
 input[type=range]{accent-color:var(--amber);border:0;background:none}

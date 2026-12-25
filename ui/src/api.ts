@@ -85,8 +85,10 @@ export const api = {
 
   trails: () => get<Trail[]>("/api/trails"),
   createTrail: (title: string, kind: TrailKind) => post<Trail>("/api/trails", { title, kind }),
-  updateTrail: (slug: string, change: { title?: string; kind?: TrailKind }) => patch<Trail>(`/api/trails/${e(slug)}`, change),
+  updateTrail: (slug: string, change: { title?: string; kind?: TrailKind; ground?: number }) => patch<Trail>(`/api/trails/${e(slug)}`, change),
   deleteTrail: (slug: string, keepalive = false) => del<void>(`/api/trails/${e(slug)}`, { keepalive }),
+  recent: (limit = 10) => get<(LabEvent & { trail_title: string })[]>(`/api/recent${query({ limit })}`),
+  findInBook: (id: string, q: string) => get<{ pages: { page: number; snippet_html: string }[] }>(`/api/library/${e(id)}/find${query({ q })}`),
   trail: (slug: string) => get<TrailDetail>(`/api/trails/${e(slug)}`),
   exportTrail: (slug: string) => post<{ path: string; markdown: string }>(`/api/trails/${e(slug)}/export`),
   uploadCaptions: (slug: string, file: File, source?: string) =>

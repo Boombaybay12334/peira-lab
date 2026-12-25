@@ -186,7 +186,7 @@ def make_app(eng: Engine) -> FastAPI:
         cover = next((picture_of(e) for e in reversed(es) if e.get("capture")), None)
         if not cover and last and last["source"].get("doc") in lib.docs and last["source"].get("page"): cover = f"/api/library/{last['source']['doc']}/page/{last['source']['page']}.png?w=900"
         n = lambda *k: sum(e["kind"] in k and not e.get("likely") for e in es)
-        return {**t, "ground": t.get("ground"), "spot": spot, "said": said and {"text": (said["marks"][0] if said["marks"] else said["caption"] or said["text"])[:400], "page": said["source"].get("page"), "id": said["id"], "mark": bool(said["marks"])},
+        return {**t, "ground": lab.ground(t), "spot": spot, "said": said and {"text": (said["marks"][0] if said["marks"] else said["caption"] or said["text"])[:400], "page": said["source"].get("page"), "id": said["id"], "mark": bool(said["marks"])},
                 "traces": [trace_of(d, traces) for d in t.get("sources", []) if d in lib.docs], "updated": last["ts"] if last else t["created"], "counts": {"kept": n("kept"), "read": n("read"), "watched": n("watched"), "ran": n("ran", "broke", "fixed")}, "cover": cover, "last": last and {k: v for k, v in last.items() if k != "text"} | {"text": last["text"][:400]}}
 
     @app.get("/api/trails")
@@ -211,7 +211,7 @@ def make_app(eng: Engine) -> FastAPI:
     @app.get("/api/recent")
     def recent(limit: int = 12):
         """The newest things the person kept, from every trail."""
-        es = lab.events(kinds=("kept", "watched", "wrote", "fixed"), newest=True, limit=max(1, min(limit, 60)) * 2)
+        es = lab.events(kinds=("kept", "watched", "wrote"), newest=True, limit=max(1, min(limit, 60)) * 2)
         return [{**e, "text": e["text"][:400], "trail_title": lab.trail(e["trail"])["title"]} for e in es if e["by"] == "you" and not e.get("transcript")][:max(1, min(limit, 60))]
     @app.get("/api/events/{id}")
     def one(id: str): return lab.event(id)
@@ -281,7 +281,10 @@ def make_app(eng: Engine) -> FastAPI:
         return {"added": a, "skipped": s}
     @app.get("/api/library")
     def library():
-        traces = lab.traces(); return [{**lib.public(d), "trace": trace_of(d["id"], traces), "last": (traces.get(d["id"]) or {}).get("ts")} for d in lib.docs.values()]
+        traces = lab.traces(); out = []
+        for d in lib.docs.values():
+            p = lib.public(d); out.append({**p, "trace": trace_of(d["id"], traces), "last": (traces.get(d["id"]) or {}).get("ts"), "ground": lab.ground(lab.trail(p["trail"])) if p["trail"] else 1})
+        return out
     @app.post("/api/library")
     async def add(req: Request):
         if req.headers.get("content-type", "").startswith("multipart/"):

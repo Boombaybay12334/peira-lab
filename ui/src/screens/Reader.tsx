@@ -8,8 +8,12 @@ import { Empty, Quiet } from "../components/ui";
 import { typing, useLoad, useTitle } from "../lib/hooks";
 import { newId, normalise } from "../lib/canvas";
 import { useLab } from "../lib/store";
+import { Trace } from "../components/Trace";
+import { plural } from "../lib/format";
+import { groundOf } from "../lib/ground";
+import { snippetParts } from "../lib/snippet";
 import { ReadClock } from "../lib/readclock";
-import type { BenchInfo, Doc } from "../types";
+import type { BenchInfo, Doc, Trace as Pages } from "../types";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -29,6 +33,7 @@ export function Reader() {
 }
 
 function Book({ info }: { info: Doc }) {
+  const ground = info.ground ?? groundOf({ slug: info.trail ?? info.id });
   const { fail, subscribe } = useLab();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -41,7 +46,13 @@ function Book({ info }: { info: Doc }) {
   const [page, setPage] = useState(1);
   const [jump, setJump] = useState("");
   const [flash, setFlash] = useState<{ text: string; n: number } | null>(null);
-  const [kept, setKept] = useState<number[]>([]);
+  const [trace, setTrace] = useState<Pages>(info.trace ?? { doc: info.id, title: info.title, pages: info.pages, kept: [], read: [], likely: [] });
+  const [side, setSide] = useState<"contents" | "find" | null>(null);
+  const [outline, setOutline] = useState<Heading[]>([]);
+  const [words, setWords] = useState("");
+  const [found, setFound] = useState<{ page: number; snippet_html: string }[] | null>(null);
+  const [night, setNight] = useState(() => localStorage.getItem("peira.night") === "yes");
+  const [bare, setBare] = useState(false);
   const [benchMenu, setBenchMenu] = useState<BenchInfo[] | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pageRef = useRef(1);
@@ -70,18 +81,47 @@ function Book({ info }: { info: Doc }) {
     return () => void task.destroy();
   }, [info.id]);
 
-  // Kept places, from the book's trail.
-  const loadKept = useCallback(() => {
-    if (!info.trail) return;
-    api.trail(info.trail).then((t) => {
-      const found = t.sessions.flatMap((s) => s.events).filter((e) => e.kind === "kept" && e.source.doc === info.id && e.source.page);
-      setKept([...new Set(found.map((e) => e.source.page!))]);
-    }, () => {});
-  }, [info.id, info.trail]);
+  // Read and kept pages, as they change.
   useEffect(() => {
-    loadKept();
-    return subscribe((m) => m.type === "event" && loadKept());
-  }, [loadKept, subscribe]);
+    let timer = 0;
+    const load = () => api.library().then((all) => {
+      const mine = all.find((d) => d.id === info.id)?.trace;
+      if (mine) setTrace(mine);
+    }, () => {});
+    const off = subscribe((m) => {
+      if (m.type !== "event") return;
+      clearTimeout(timer);
+      timer = window.setTimeout(load, 300);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [info.id, subscribe]);
+
+  useEffect(() => {
+    if (!pdf) return;
+    let alive = true;
+    readOutline(pdf).then((o) => alive && setOutline(o), () => {});
+    return () => void (alive = false);
+  }, [pdf]);
+
+  useEffect(() => {
+    const q = words.trim();
+    if (q.length < 2) return setFound(null);
+    const timer = window.setTimeout(() => api.findInBook(info.id, q).then((r) => setFound(r.pages), fail), 180);
+    return () => clearTimeout(timer);
+  }, [words, info.id, fail]);
+
+  const toggleNight = useCallback(() => setNight((n) => {
+    localStorage.setItem("peira.night", n ? "no" : "yes");
+    return !n;
+  }), []);
+  // Just the page: the rail and the bar step aside.
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-bare", bare);
+    return () => document.documentElement.removeAttribute("data-bare");
+  }, [bare]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -105,7 +145,7 @@ function Book({ info }: { info: Doc }) {
   const wanted = Number(params.get("page"));
   useEffect(() => {
     if (!pdf) return;
-    goTo(wanted || Number(localStorage.getItem(posKey(info.id))) || 1);
+    goTo(wanted || Number(localStorage.getItem(posKey(info.id))) || info.trace?.at || 1);
     scroller.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, wanted]);
@@ -177,7 +217,7 @@ function Book({ info }: { info: Doc }) {
     const p = sel?.page ?? pageRef.current;
     api.keepPage(info.id, p, sel?.text).then(
       () => {
-        setKept((k) => [...new Set([...k, p])]);
+        setTrace((t) => ({ ...t, kept: [...new Set([...t.kept, p])].sort((a, b) => a - b) }));
         setFlash({ text: sel ? `Kept the lines, page ${p}` : `Kept, page ${p}`, n: Date.now() });
       },
       fail,
@@ -198,16 +238,33 @@ function Book({ info }: { info: Doc }) {
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !document.querySelector("dialog[open]")) {
+        e.preventDefault(); // the browser can only search the few pages that are drawn
+        setBare(false);
+        setSide("find");
+        document.getElementById("find-in-book")?.focus();
+        return;
+      }
+      if (e.key === "Escape") {
+        setBare(false);
+        setSide(null);
+      }
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
       if (e.key === "k" || e.key === "K") {
         e.preventDefault();
         keep();
       } else if (e.key === "+" || e.key === "=") step(1);
       else if (e.key === "-") step(-1);
+      else if (e.key === "n") toggleNight();
+      else if (e.key === "c" && outline.length) setSide((s) => (s === "contents" ? null : "contents"));
+      else if (e.key === "f") {
+        if (!bare) setFlash({ text: "Press F to bring everything back", n: Date.now() });
+        setBare(!bare);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [keep, step]);
+  }, [keep, step, toggleNight, outline.length, bare]);
 
   const toBench = async (slug: string | null) => {
     setBenchMenu(null);
@@ -235,9 +292,14 @@ function Book({ info }: { info: Doc }) {
   if (broken) return <Empty title="The book could not be opened"><p>{broken}</p></Empty>;
 
   return (
-    <div className="reader">
+    <div className={`reader${night ? " night" : ""}`} data-ground={ground}>
       <div className="reader-bar">
-        <h1 title={info.title}>{info.title}</h1>
+        <h1 title={info.title}>{info.trail ? <Link to={`/t/${info.trail}`}>{info.title}</Link> : info.title}</h1>
+        <div className="reader-looks">
+          {outline.length > 0 && <button className="link" aria-expanded={side === "contents"} onClick={() => setSide(side === "contents" ? null : "contents")} aria-keyshortcuts="c">Contents</button>}
+          <button className="link" aria-expanded={side === "find"} onClick={() => setSide(side === "find" ? null : "find")} aria-keyshortcuts="Control+f">Find</button>
+          <button className="link" aria-pressed={night} onClick={toggleNight} aria-keyshortcuts="n">{night ? "Paper page" : "Night page"}</button>
+        </div>
         <form
           className="page-jump"
           onSubmit={(e) => {
@@ -278,18 +340,51 @@ function Book({ info }: { info: Doc }) {
         </div>
       </div>
       <div className="reader-body">
+        {side === "contents" && (
+          <nav className="reader-side" aria-label="Contents">
+            <ul>
+              {outline.map((h, i) => {
+                const now = h.page <= page && (outline[i + 1]?.page ?? Infinity) > page;
+                return (
+                  <li key={i} style={{ paddingLeft: `${h.depth * 0.9}rem` }} ref={now ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}>
+                    <button onClick={() => goTo(h.page)} aria-current={now || undefined}><span>{h.title}</span><span className="quiet">{h.page}</span></button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
+        {side === "find" && (
+          <section className="reader-side" aria-label="Find in this book">
+            <input id="find-in-book" type="search" autoFocus placeholder="Words in this book" aria-label="Words in this book" value={words} onChange={(e) => setWords(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || !found?.length) return;
+                const next = e.shiftKey ? [...found].reverse().find((f) => f.page < pageRef.current) ?? found.at(-1)! : found.find((f) => f.page > pageRef.current) ?? found[0]!;
+                goTo(next.page);
+              }}
+            />
+            <p className="quiet" role="status">
+              {!found ? "Enter goes to the next page that has them." : !found.length ? (info.ready ? "Not in this book." : "Not found yet. The book is still being read in.") : `On ${plural(found.length, "page")}.`}
+            </p>
+            <ul>
+              {found?.map((f) => (
+                <li key={f.page}>
+                  <button onClick={() => goTo(f.page)} aria-current={f.page === page || undefined}>
+                    <span className="snippet">{snippetParts(f.snippet_html).map((p, j) => (p.mark ? <mark key={j}>{p.text}</mark> : p.text))}</span>
+                    <span className="quiet">{f.page}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="pages" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label={`${info.title}, pages`}>
           {!pdf && <Quiet label="Opening the book" />}
           {pdf && Array.from({ length: pdf.numPages }, (_, i) => (
-            <PageView key={i} pdf={pdf} n={i + 1} width={width} ratio={ratio} natural={natural} root={scroller} />
+            <PageView key={i} pdf={pdf} n={i + 1} width={width} ratio={ratio} natural={natural} root={scroller} find={side === "find" ? words : ""} />
           ))}
         </div>
-        <div className="edge" aria-label="Places you kept">
-          {kept.filter((p) => p <= pages).map((p) => (
-            <button key={p} style={{ top: `${((p - 0.5) / pages) * 100}%` }} onClick={() => goTo(p)} aria-label={`Kept, page ${p}. Go there`} title={`Page ${p}`} />
-          ))}
-          <span className="edge-here" style={{ top: `${((page - 0.5) / pages) * 100}%` }} />
-        </div>
+        <Trace of={{ ...trace, pages }} upright here={page} onGo={goTo} buttons />
       </div>
       <div className="kept-flash" role="status">{flash && <span key={flash.n}>{flash.text}</span>}</div>
     </div>
@@ -303,13 +398,36 @@ interface PageProps {
   ratio: number;
   natural: number;
   root: React.RefObject<HTMLDivElement>;
+  find: string;
+}
+
+interface Heading { title: string; page: number; depth: number }
+
+/** The book's own table of contents, two levels deep, with page numbers. */
+async function readOutline(pdf: PDFDocumentProxy): Promise<Heading[]> {
+  const out: Heading[] = [];
+  const walk = async (items: Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>, depth: number): Promise<void> => {
+    for (const item of items ?? []) {
+      if (out.length > 1500) return;
+      try {
+        const dest = typeof item.dest === "string" ? await pdf.getDestination(item.dest) : item.dest;
+        const ref = dest?.[0] as unknown;
+        const page = typeof ref === "number" ? ref + 1 : ref ? (await pdf.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0])) + 1 : 0;
+        if (page && item.title.trim()) out.push({ title: item.title.trim(), page, depth });
+      } catch { /* a heading that leads nowhere is left out */ }
+      if (depth < 1) await walk(item.items, depth + 1);
+    }
+  };
+  await walk(await pdf.getOutline(), 0);
+  return out;
 }
 
 /** Drawn only while near the screen. */
-const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root }: PageProps) {
+const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root, find }: PageProps) {
   const host = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [own, setOwn] = useState<number | null>(null);
+  const [drawn, setDrawn] = useState(0);
 
   useEffect(() => {
     const io = new IntersectionObserver(([entry]) => setNear(entry!.isIntersecting), { root: root.current, rootMargin: "1200px 0px" });
@@ -345,6 +463,7 @@ const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root }:
       el.replaceChildren(canvas, layer);
       text = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport });
       await text.render();
+      if (!stopped) setDrawn((d) => d + 1);
     })().catch(() => { /* cancelled, or the page is damaged: the blank sheet stays */ });
     return () => {
       stopped = true;
@@ -356,6 +475,15 @@ const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root }:
   useEffect(() => {
     if (!near) host.current!.replaceChildren();
   }, [near]);
+
+  // Words being looked for are lit on the page itself.
+  useEffect(() => {
+    const sought = find.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 1) ?? [];
+    host.current!.querySelectorAll(".textLayer span").forEach((s) => {
+      const t = s.textContent!.toLowerCase();
+      s.classList.toggle("sought", sought.some((w) => t.includes(w)));
+    });
+  }, [find, drawn]);
 
   return <div ref={host} className="sheet" data-page={n} aria-label={`Page ${n}`} role="region" style={{ width, height: Math.round(width * (own ?? ratio)) }} />;
 });

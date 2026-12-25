@@ -1,5 +1,5 @@
 // Places and routes on a plain sheet. Click the sheet to add a place; every line can carry its source, and says when it has none.
-const css = `body{font:15px/1.4 system-ui,sans-serif}svg{width:100%;display:block;background:#bf9063;border-radius:4px;touch-action:none}textarea{width:100%;box-sizing:border-box;min-height:120px;font:14px ui-monospace,monospace;background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:8px}
+const css = `svg{width:100%;display:block;background:#bf9063;border-radius:4px;touch-action:none}textarea{width:100%;box-sizing:border-box;min-height:120px;font:14px ui-monospace,monospace;background:transparent;color:inherit;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 2px}
 label{display:block;margin:10px 0 4px}p{margin:6px 0}button{font:inherit;color:inherit;background:none;border:1px solid currentColor;border-radius:4px;padding:4px 10px;margin-right:6px}`;
 export function parse(t) {
   const places = new Map(), moves = [], problems = [];

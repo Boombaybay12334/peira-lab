@@ -1,7 +1,7 @@
 // Two results for the same items. Resamples the items 4,000 times to see how often the difference would survive.
 // With a third column (a group, such as patient or book chapter) whole groups are resampled, because items in one group resemble each other.
-const css = `body{font:15px/1.45 system-ui,sans-serif}textarea{width:100%;box-sizing:border-box;min-height:90px;font:14px ui-monospace,monospace;background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:8px}
-label{display:block;margin:0 0 4px}.v{font-size:19px;margin:12px 0 4px}p{margin:4px 0}svg{width:100%;overflow:visible}text{font-size:14px;fill:currentColor}`;
+const css = `textarea{width:100%;box-sizing:border-box;min-height:90px;font:14px ui-monospace,monospace;background:transparent;color:inherit;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 2px}
+label{display:block;margin:0 0 4px}.v{font-size:23px;line-height:1.25;margin:12px 0 4px}p{margin:4px 0}svg{width:100%;overflow:visible}text{font-size:14px;fill:currentColor}`;
 export function parse(t) {
   const rows = []; let skipped = 0;
   for (const line of t.split("\n")) { if (!line.trim()) continue; const c = line.trim().split(/[,;\t]|\s+/).filter(Boolean), a = Number(c[0]), b = Number(c[1]); if (c.length >= 2 && Number.isFinite(a) && Number.isFinite(b)) rows.push({ a, b, g: c[2] ?? null }); else skipped++; }
@@ -25,7 +25,7 @@ export default {
       const { rows, skipped } = parse(t.value); out.replaceChildren(); if (rows.length < 2) return; const r = test(rows), add = (x, c) => { const p = document.createElement("p"); p.textContent = x; if (c) p.className = c; out.append(p); };
       add(say[r.verdict], "v"); add(`Difference ${f(r.diff)}, likely between ${f(r.lo)} and ${f(r.hi)}. ${r.n} items${r.grouped ? ` in ${r.groups} groups` : ""}${skipped ? `, ${skipped} lines skipped` : ""}.`);
       const m = Math.max(Math.abs(r.lo), Math.abs(r.hi), 1e-12) * 1.25, X = (v) => 300 + (v / m) * 280, NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 600 56"); s.setAttribute("role", "img"); s.setAttribute("aria-label", "The likely range of the difference, against zero");
-      s.innerHTML = `<line x1="20" x2="580" y1="22" y2="22" stroke="currentColor" stroke-opacity=".25"/><line x1="300" x2="300" y1="6" y2="38" stroke="currentColor"/><line x1="${X(r.lo)}" x2="${X(r.hi)}" y1="22" y2="22" stroke="#c98a4b" stroke-width="6" stroke-linecap="round"/><circle cx="${X(r.diff)}" cy="22" r="7" fill="#c98a4b"/><text x="300" y="53" text-anchor="middle">no difference</text>`; out.append(s);
+      s.innerHTML = `<line x1="20" x2="580" y1="22" y2="22" stroke="currentColor" stroke-opacity=".25"/><line x1="300" x2="300" y1="6" y2="38" stroke="currentColor"/><line x1="${X(r.lo)}" x2="${X(r.hi)}" y1="22" y2="22" style="stroke:var(--amber)" stroke-width="6" stroke-linecap="round"/><circle cx="${X(r.diff)}" cy="22" r="7" style="fill:var(--amber)"/><text x="300" y="53" text-anchor="middle">no difference</text>`; out.append(s);
       add("This only covers the items you gave it. A different data split or training seed adds more doubt.");
     };
     t.oninput = () => { model.set("text", t.value); model.save_changes(); go(); }; el.append(st, l, t, out); go();

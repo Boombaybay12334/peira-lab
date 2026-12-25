@@ -19,10 +19,14 @@ export interface NodeContext {
   setEditing: (id: string | null) => void;
 }
 
-export function nodeTitle(n: CanvasNode, ctx: Pick<NodeContext, "docs" | "instruments">): string {
+export function nodeTitle(n: CanvasNode, ctx: Pick<NodeContext, "docs" | "instruments"> & { cells?: Record<string, string> }): string {
   const p = n.peira;
   if (p?.kind === "page") return `${ctx.docs.find((d) => d.id === p.doc)?.title ?? "Book"}, page ${p.page}`;
-  if (p?.kind === "cell") return `Code ${p.cell}`;
+  if (p?.kind === "cell") {
+    // A cell is known by its first words, not by a number.
+    const first = ctx.cells?.[p.cell ?? ""]?.split("\n").find((l) => l.trim())?.trim().replace(/^#+\s*/, "");
+    return first ? first.slice(0, 60) : "Code";
+  }
   if (p?.kind === "instrument") return ctx.instruments.find((i) => i.name === p.name)?.title ?? p.name ?? "Instrument";
   if (n.type === "link") return "Link";
   if (n.type === "group") return n.label || "Group";
