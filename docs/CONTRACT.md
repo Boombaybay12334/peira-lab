@@ -109,5 +109,18 @@ Plain contents: JSON header line (UTF-8, ends `\n`) then raw picture bytes. Head
 Answers use the same envelope and additional data `<device id>|<path>|answer`.
 
 ## Look
-PEIRA's own palette and voice (see the PEIRA repo's docs/DESIGN.md): burnt clay, near-black and bone, amber as the ONE accent; calm, no neon, no glossy black, no cards-in-cards, sentence case everywhere, no all-caps labels, plain honest words. Fonts bundled, never fetched: GFS Didot (titles), Alegreya (reading), GFS Neohellenic (interface).
-Two themes: `dusk` (default: ground `#1b120d`, raised `#261a13`, line `#3d2c21`, text `#f1e4ce`, quiet `#c3ae92`, amber `#e8a063`, button `#f1d5a6` with text `#1b100b`) and `day` (ground `#efe3cf`, raised `#f7eedd`, line `#d3c0a2`, text `#2a1b12`, quiet `#6d5644`, accent `#a4551c`).
+PEIRA's own rules (see the PEIRA repo's docs/DESIGN.md): burnt clay, near-black and bone, amber as the one accent. **Mid-dark, never black and never cream.** No boxes around things, one solid button per screen, sentence case, plain honest words. Fonts bundled, never fetched: GFS Didot (titles), Alegreya (reading), GFS Neohellenic (interface).
+
+The idea is a cut through the earth of what you have read. `ui/src/styles.css` holds the values.
+- **Grounds.** Every trail lies on one of six: 0 sand, 1 soil, 2 red earth, 3 coal, 4 limestone, 5 shale. `ground` is saved with the trail; a new trail gets the one used least. `[data-ground]` sets all colours below it. Two lights: `dusk` (default) and `day`.
+- **Beds.** Layers across the page that meet at torn edges (`Bed.tsx`, `lib/ground.ts`). Home is the cut: newest on top, older further down.
+- **The strip.** Every book as the edge of its pages (`Trace.tsx`): lighter where read, fainter where probably read, amber where kept. The same on Home, a trail, the library and, upright, in the reader.
+
+## Added on 25 December
+- `POST /api/window` (header token only) → `{url}`: opens one window, once.
+- Trails also carry `ground`, `traces: [{doc,title,pages,kept:[n],read:[[a,b]],likely:[[a,b]],at}]`, `spot` (the source to carry on from) and `said: {text,page,id,mark}`. `PATCH /api/trails/{slug}` takes `ground`.
+- Library items also carry `trace`, `last` and `ground`.
+- `GET /api/recent?limit=` → the newest things the person kept, with `trail_title`.
+- `GET /api/library/{id}/find?q=` → `{pages:[{page,snippet_html}]}`, in page order; the phrase if the book has it, otherwise pages with all the words.
+- Asks also carry `lines`. More than 20,000 characters, or a fourth waiting question, is refused.
+- The instrument frame's `init` message also carries `look` (colours) and `fonts`.

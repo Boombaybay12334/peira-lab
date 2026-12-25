@@ -138,8 +138,12 @@ class Search:
         self.lib.get(doc); toks = re.findall(r"[^\W_]+", q.lower())
         if not toks: return {"pages": []}
         fts = " AND ".join([f'"{t}"' for t in toks[:-1]] + [f'"{toks[-1]}"*' if len(toks[-1]) > 2 else f'"{toks[-1]}"'])
-        rows = self.lab.db.execute("select p.n,p.t from pages_fts f join pages p on p.rowid=f.rowid where pages_fts match ? and p.doc=? order by p.n limit ?", (fts, doc, limit))
-        return {"pages": [{"page": n, "snippet_html": snippet(t, toks, 120)} for n, t in rows]}
+        rows = self.lab.db.execute("select p.n,p.t from pages_fts f join pages p on p.rowid=f.rowid where pages_fts match ? and p.doc=? order by p.n limit ?", (fts, doc, limit * 4))
+        said = " ".join(q.lower().split()); rows = [(n, t) for n, t in rows]
+        exact = [(n, t) for n, t in rows if len(toks) > 1 and said in " ".join(t.lower().split())]
+        if exact: rows = exact  # the words together, when the book has them together
+        # The index also knows related words ("except" for "exception"). Looking inside one book means these very letters.
+        return {"pages": [{"page": n, "snippet_html": snippet(t, toks, 120)} for n, t in rows if all(w in t.lower() for w in toks)][:limit]}
 
 
 def snippet(t: str, toks: list[str], size: int = 210) -> str:

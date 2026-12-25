@@ -254,7 +254,7 @@ main > .empty { margin: 0; padding-inline: var(--gutter); }
 
 /* ---------- a trail */
 .trail-top > .bed-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.2rem 2rem; align-items: end; padding-block: clamp(2.6rem, 8vh, 5rem) 3.4rem; }
-.trail-top:has(details[open]) { z-index: 5; }
+.trail-top:has(details[open]) > .bed-in { z-index: 5; }
 .trail-title h1 { font-size: clamp(2.5rem, 1.4rem + 3.4vw, 4.6rem); line-height: 1.05; }
 .trail-title p { margin: 0.8rem 0 0; }
 .title-input { font: clamp(2.2rem, 1.4rem + 3vw, 4rem) var(--title) !important; width: 100%; }
@@ -324,7 +324,7 @@ pre.error, :root[data-theme="day"] pre.error { background: transparent; border-l
 dialog { color: inherit; border: 0; padding: 0; }
 dialog::backdrop { background: rgb(10 4 2 / 0.62); }
 .panel { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(42rem, 100vw); background: var(--raised); box-shadow: -20px 0 60px rgb(0 0 0 / 0.4); }
-.panel:focus { outline: none; }
+.panel:focus, .keys:focus { outline: none; }
 .panel-in { padding: 2rem clamp(1.1rem, 3vw, 2.4rem) 3rem; }
 .panel-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 1.4rem; }
 .panel-picture { display: block; max-width: 100%; max-height: 62vh; margin: 0 auto 1.4rem; background: var(--paper); box-shadow: 0 10px 30px rgb(8 3 1 / 0.35); }
@@ -363,7 +363,7 @@ dialog::backdrop { background: rgb(10 4 2 / 0.62); }
 .keys section { break-inside: avoid; margin-bottom: 1.4rem; }
 .keys h2 { font-size: 1.3rem; }
 .keys dl { margin: 0.5rem 0 0; }
-.keys dl div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.8rem; padding: 0.2rem 0; }
+.keys dl div { display: grid; grid-template-columns: 9.5rem 1fr; gap: 0.8rem; padding: 0.2rem 0; }
 .keys dd { margin: 0; }
 
 /* Tray: things on the surface, not yet anywhere */
@@ -456,7 +456,7 @@ progress::-webkit-progress-value { background: var(--amber); }
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
 .textLayer ::selection { background: rgb(214 130 50 / 0.38); color: transparent; }
-.textLayer .sought { background: rgb(232 150 70 / 0.36); border-radius: 2px; }
+.textLayer b { font-weight: inherit; background: rgb(232 140 50 / 0.42); border-radius: 2px; }
 .reader > .reader-body > .trace { background: var(--deep); padding: 0; }
 .kept-flash { position: absolute; left: 0; right: 0; bottom: 1.8rem; display: flex; justify-content: center; pointer-events: none; z-index: 6; }
 .kept-flash span { background: var(--button); color: var(--button-text); font-size: 1.25rem; padding: 0.55rem 1.4rem; border-radius: 3px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.4); animation: appear 0.15s; }

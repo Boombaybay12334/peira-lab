@@ -66,7 +66,22 @@ function trailInfo(t) {
   const counts = {};
   for (const e of list) if (["kept", "read", "watched", "ran"].includes(e.kind)) counts[e.kind] = (counts[e.kind] || 0) + 1;
   const pictured = [...list].reverse().find((e) => e.capture);
-  return { ...t, updated: list.at(-1)?.ts || t.created, counts, sources: [], cover: pictured ? `/api/captures/${pictured.capture.slice(9)}` : null };
+  const mine = [...list].reverse().filter((e) => !e.by?.startsWith("agent:"));
+  const said = mine.find((e) => e.marks?.length || e.caption || e.kind === "wrote");
+  const docs = [...new Set(list.map((e) => e.source.doc).filter(Boolean))];
+  return {
+    ground: 1, ...t,
+    spot: mine.find((e) => (e.source.doc && e.source.page) || (e.source.type === "video" && e.source.url))?.source ?? null,
+    said: said ? { text: said.marks?.[0] ?? (said.caption || said.text), page: said.source.page ?? null, id: said.id, mark: !!said.marks?.length } : null,
+    traces: docs.map(traceOf).filter(Boolean), last: list.at(-1) ?? null, updated: list.at(-1)?.ts || t.created, counts, sources: docs, cover: pictured ? `/api/captures/${pictured.capture.slice(9)}` : null,
+  };
+}
+function traceOf(id) {
+  const d = db.docs.find((d) => d.id === id);
+  if (!d) return null;
+  const mine = db.events.filter((e) => e.source.doc === id && e.source.page);
+  const spans = (likely) => mine.filter((e) => e.kind === "read" && !!e.likely === likely).map((e) => e.source.pages ?? [e.source.page, e.source.page]);
+  return { doc: id, title: d.title, pages: d.pages, kept: [...new Set(mine.filter((e) => e.kind !== "read").map((e) => e.source.page))].sort((a, b) => a - b), read: spans(false), likely: spans(true), at: mine.at(-1)?.source.page ?? null };
 }
 // A sitting ends after ninety quiet minutes.
 function sessions(slug) {
@@ -202,7 +217,13 @@ async function api(req, res, url) {
   }
   if (is("DELETE", /^\/api\/tray\/([^/]+)$/)) return (db.tray = db.tray.filter((i) => i.id !== x[1])), emit({ type: "tray" }), json(res, {});
 
-  if (is("GET", /^\/api\/library$/)) return json(res, db.docs);
+  if (is("GET", /^\/api\/library$/)) return json(res, db.docs.map((d) => ({ ...d, trace: traceOf(d.id), ground: 1, last: null })));
+  if (is("GET", /^\/api\/recent$/)) return json(res, [...db.events].reverse().filter((e) => ["kept", "watched", "wrote"].includes(e.kind) && !e.by?.startsWith("agent:")).slice(0, 12).map((e) => ({ ...e, trail_title: db.trails.find((t) => t.slug === e.trail)?.title ?? "" })));
+  if (is("GET", /^\/api\/library\/([^/]+)\/find$/)) {
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    const pages = Array.from({ length: db.docs.find((d) => d.id === x[1])?.pages ?? 0 }, (_, i) => i + 1).filter((n) => fx.pageLines(x[1], n).join(" ").toLowerCase().includes(q)).slice(0, 200);
+    return json(res, { pages: pages.map((page) => ({ page, snippet_html: `<mark>${q.replace(/[<&]/g, "")}</mark>` })) });
+  }
   if (is("POST", /^\/api\/library$/)) {
     const name = body.filename || body.path || "";
     if (!/(\.pdf|\/|Books)$/i.test(name)) return json(res, { added: [], skipped: [{ path: name, why: "It is not a PDF." }] });

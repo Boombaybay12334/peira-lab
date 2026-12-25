@@ -74,10 +74,10 @@ class Library:
                     return {**d, "_new": False, "_dup": True}
             with PDFIUM:
                 pdf = pdfium.PdfDocument(f)
-                n = len(pdf); meta = (pdf.get_metadata_dict().get("Title") or "").strip(); pdf.close()
+                n = len(pdf); meta = (pdf.get_metadata_dict().get("Title") or "").strip(); front = "" if title or good_title(meta) else front_title(pdf); pdf.close()
             if not n:
                 raise ValueError("This PDF has no pages.")
-            d = {"id": new_id("d"), "title": title or nice_title(meta, f), "path": str(f), "sha256": sha, "pages": n, "kind": "pdf",
+            d = {"id": new_id("d"), "title": title or front or nice_title(meta, f), "path": str(f), "sha256": sha, "pages": n, "kind": "pdf",
                  "ready": False, "progress": 0.0, "added": iso()}
             self.docs[d["id"]] = d; self.save()
         return {**d, "_new": True}
@@ -203,9 +203,45 @@ class Library:
         return out
 
 
+def good_title(meta: str) -> bool:
+    return len(meta) >= 4 and not re.search(r"\.(docx?|tex|dvi|pdf|indd|qxd|pptx?)$|^untitled|^microsoft|^\W+$|^[\da-f-]{12,}$", meta, re.I)
+
+
+def front_title(pdf: pdfium.PdfDocument) -> str:
+    """The largest words on the first page or two are usually what the book is called."""
+    try:
+        for i in range(min(2, len(pdf))):
+            page = pdf[i]; tp = page.get_textpage(); lines: list[list] = []  # [size, middle, text]
+            for k in range(min(tp.count_chars(), 1500)):
+                c = tp.get_text_range(k, 1); size = pdfium.raw.FPDFText_GetFontSize(tp, k)
+                if c in "\r\n": lines.append([0, 0, ""]); continue
+                l, b, r, t = tp.get_charbox(k, loose=True); size = max(size, 0) if t - b < 1 else t - b
+                if not lines or lines[-1][2] and abs(size - lines[-1][0]) > lines[-1][0] * .12 and c.strip(): lines.append([size, (b + t) / 2, c])
+                else:
+                    if not lines[-1][2].strip() and c.strip(): lines[-1][0], lines[-1][1] = size, (b + t) / 2
+                    lines[-1][2] += c
+            tp.close(); page.close(); lines = [x for x in lines if x[2].strip()]
+            if not lines: continue
+            big = max(x[0] for x in lines if len(x[2].strip()) > 2) if any(len(x[2].strip()) > 2 for x in lines) else 0
+            words = " ".join(" ".join(x[2] for x in lines if x[0] > big * .85).split()); rest = [x for x in lines if x[0] <= big * .85]
+            letters = sum(c.isalpha() for c in words)
+            if 6 <= len(words) <= 110 and letters > len(words) * .7 and len(words.split()) <= 14 and (rest or i == 0) and spoken_of(pdf, words): return unicodedata.normalize("NFKC", words).title() if words.isupper() else unicodedata.normalize("NFKC", words)
+    except Exception: pass
+    return ""
+
+
+def spoken_of(pdf: pdfium.PdfDocument, title: str) -> bool:
+    """A real title's words come up again in the book. Covers with scrambled letters don't pass this."""
+    want = {w.lower() for w in re.findall(r"[^\W\d_]{4,}", title)}
+    if not want: return False
+    text = ""
+    for i in {min(len(pdf) - 1, 1 + round(k * (len(pdf) - 1) / 30)) for k in range(30)}:
+        page = pdf[i]; tp = page.get_textpage(); text += tp.get_text_bounded().lower(); tp.close(); page.close()
+    return sum(w in text for w in want) >= max(1, len(want) * .6)
+
+
 def nice_title(meta: str, f: Path) -> str:
-    bad = not meta or len(meta) < 4 or re.search(r"\.(docx?|tex|dvi|pdf|indd|qxd)$|^untitled|^microsoft|^\W+$|^[\da-f-]{12,}$", meta, re.I)
-    if not bad:
+    if good_title(meta):
         return " ".join(meta.split())[:200]
     return re.sub(r"\s+", " ", re.sub(r"[_]+", " ", f.stem)).strip()[:200] or "Untitled"
 

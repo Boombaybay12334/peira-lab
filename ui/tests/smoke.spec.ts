@@ -72,6 +72,36 @@ test("reader keeps a page with one key", async ({ page }) => {
   await expect(page.locator(".cm-editor")).toBeVisible();
 });
 
+test("contents, find, night page and just the page", async ({ page }) => {
+  await page.goto("/read/d_1234567890?page=281");
+  await expect(page.locator('[data-page="281"] canvas')).toBeVisible();
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("the");
+  await expect(page.locator(".reader-side li").first()).toBeVisible();
+  await expect(page.locator(".textLayer b").first()).toBeAttached();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".reader-side")).toHaveCount(0);
+  await page.locator(".pages").focus();
+  await page.keyboard.press("n");
+  await expect(page.locator(".reader.night")).toBeVisible();
+  await page.keyboard.press("n");
+  await page.keyboard.press("f");
+  await expect(page.locator(".rail")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".rail")).toBeVisible();
+});
+
+test("a trail can lie on other ground, and show only some of it", async ({ page }) => {
+  await page.goto("/t/deep-learning");
+  await page.getByText("Change", { exact: true }).click();
+  await page.getByRole("button", { name: "Shale" }).click();
+  await expect.poll(async () => (await log(page)).find((l) => l.method === "PATCH")?.body).toEqual({ ground: 5 });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Code", exact: true }).click();
+  await expect(page.locator(".moment-kept")).toHaveCount(0);
+  await expect(page.getByText("Broke, then fixed")).toBeVisible();
+});
+
 test("tray accept", async ({ page }) => {
   await page.goto("/tray");
   await page.getByRole("button", { name: "It's page 281 of Dive into Deep Learning" }).click();
@@ -106,6 +136,9 @@ test("an agent asks and nothing is chosen for the reader", async ({ page }) => {
   await expect(page.getByText("asks to run this code")).toBeVisible();
   await expect(page.getByLabel("Exactly what would happen")).toContainText("print(w)");
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
+  // It only listens after a moment, so a click meant for something else can't allow it.
+  await expect(page.getByRole("button", { name: "Allow once" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
   await page.getByRole("button", { name: "No", exact: true }).click();
   await expect(page.getByText("asks to run this code")).toBeHidden();
   expect((await log(page)).find((l) => l.path === "/api/asks/a_1")?.body).toEqual({ allow: false });
@@ -113,7 +146,7 @@ test("an agent asks and nothing is chosen for the reader", async ({ page }) => {
 
 test("theme and first run", async ({ page }) => {
   await page.goto("/settings");
-  await page.getByRole("button", { name: "Day", exact: true }).click();
+  await page.locator(".rail-theme").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "day");

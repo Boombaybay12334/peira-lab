@@ -368,7 +368,7 @@ function Book({ info }: { info: Doc }) {
             </p>
             <ul>
               {found?.map((f) => (
-                <li key={f.page}>
+                <li key={f.page} ref={f.page === page ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}>
                   <button onClick={() => goTo(f.page)} aria-current={f.page === page || undefined}>
                     <span className="snippet">{snippetParts(f.snippet_html).map((p, j) => (p.mark ? <mark key={j}>{p.text}</mark> : p.text))}</span>
                     <span className="quiet">{f.page}</span>
@@ -478,10 +478,26 @@ const PageView = memo(function PageView({ pdf, n, width, ratio, natural, root, f
 
   // Words being looked for are lit on the page itself.
   useEffect(() => {
-    const sought = find.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 1) ?? [];
-    host.current!.querySelectorAll(".textLayer span").forEach((s) => {
-      const t = s.textContent!.toLowerCase();
-      s.classList.toggle("sought", sought.some((w) => t.includes(w)));
+    const sought = find.match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 1) ?? [];
+    const layer = host.current!.querySelector(".textLayer");
+    if (!layer) return;
+    layer.querySelectorAll("b").forEach((b) => {
+      const line = b.parentElement!;
+      b.replaceWith(b.textContent!);
+      line.normalize();
+    });
+    if (!sought.length) return;
+    const parts = new RegExp(`(?<![\\p{L}\\p{N}])(${sought.join("|")})`, "giu"); // letters and digits only, so nothing to escape
+    layer.querySelectorAll("span").forEach((line) => {
+      if (line.childElementCount) return;
+      const bits = line.textContent!.split(parts);
+      if (bits.length < 2) return;
+      line.replaceChildren(...bits.filter(Boolean).map((t) => {
+        if (!sought.some((w) => w.toLowerCase() === t.toLowerCase())) return t;
+        const b = document.createElement("b");
+        b.textContent = t;
+        return b;
+      }));
     });
   }, [find, drawn]);
 

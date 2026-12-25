@@ -77,9 +77,12 @@ const KEYS: [string, [string, string][]][] = [
 
 function Keys({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current!.showModal(), []);
+  useEffect(() => {
+    ref.current!.showModal();
+    ref.current!.focus();
+  }, []);
   return (
-    <dialog ref={ref} className="palette keys" aria-label="Keys" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} tabIndex={-1} className="palette keys" aria-label="Keys" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <div>
         {KEYS.map(([where, list]) => (
           <section key={where}>

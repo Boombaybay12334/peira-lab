@@ -168,6 +168,21 @@ def test_words_from_the_web_cannot_run_in_a_notes_app(eng):
     md = (eng.lab.root / "trails" / e["trail"] / "trail.md").read_text(); assert "\n```" not in md and "`$=" not in md.replace("\\`", "") and "<script" not in md.replace("\\<", "")
 
 
+def test_a_book_is_called_what_its_cover_says(eng, tmp_path):
+    from reportlab.pdfgen import canvas
+    def make(name, big):
+        c = canvas.Canvas(str(tmp_path / name), pagesize=(400, 600)); c.setFont("Times-Roman", 30); c.drawString(40, 480, big[0]); c.drawString(40, 440, big[1]); c.setFont("Times-Roman", 12); c.drawString(40, 380, "Someone Who Wrote It"); c.showPage()
+        for i in range(4): c.setFont("Times-Roman", 11); c.drawString(40, 500, f"This walk through quiet mountains is about slow rivers, part {i}."); c.showPage()
+        c.save(); return eng.lib.add(tmp_path / name)[0][0]["title"]
+    assert make("qm-v3_final.pdf", ("Quiet Mountains", "and Slow Rivers")) == "Quiet Mountains and Slow Rivers"
+    assert make("scrambled book.pdf", ("Rvjfu Npvoubjot", "boe Tmpx Sjwfst")) == "scrambled book"
+
+
+def test_words_cut_at_the_end_of_a_line_are_whole_again():
+    from peira.library import clean
+    assert clean("a run\x02\ntime error, well-\nknown\x07") == "a runtime error, wellknown "
+
+
 def test_captions_do_not_hang():
     t = time.perf_counter(); captions.parse(b"1\n00:00:01,000 --> 00:00:02,000\n" + b"<" * 400000); captions.parse(b"1\n00:00:01,000 --> 00:00:02,000\n" + b"{\\" * 200000); assert time.perf_counter() - t < 3
     with pytest.raises(ValueError): captions.parse(b"x" * 5_000_001)

@@ -3,16 +3,17 @@
 `docs/CONTRACT.md` is the source of truth for how the parts talk.
 
 ## Done and tested here
-- Engine, tab link, agent door, command line, three instruments: 34 tests, including being killed over and over while taking pictures in
+- Engine, tab link, agent door, command line, three instruments: 44 tests, including being killed over and over while taking pictures in
 - Interface on the real engine in a real browser (`ui/tests/real.mjs`)
 - Extension on the real engine (`extension/e2e/reallab.mjs`)
 - Tab app: built and unit-tested by GitHub Actions
 - Speed with 15,000 moments: search under 0.1 s, keeping under 10 ms, index rebuilt in about a second
 
-## 25 December, round two (asked for: a much better interface, a security check, improvements)
-- Security: done, see `docs/SECURITY.md`
-- Interface redesign: in progress. Idea: a cut through the earth of what you have read. Mid-dark grounds (never black, never cream), one per trail; beds with torn edges; every book drawn as a strip of its pages, read ones lighter, kept ones amber.
-- New data for it is in the engine already: `traces`, `said`, `spot`, `ground` on trails; `trace` on library items; `/api/recent`; `/api/library/{id}/find`
+## 25 December, round two: done
+- Security: `docs/SECURITY.md`
+- Interface redesigned: see "Look" in the contract. New: page strips, contents, find in book, night page, just the page, keys list, grounds, filters on long trails, starting a trail by hand
+- Books get their real title from the cover when the file doesn't say it; words cut at the end of a line are joined
+- `ui/dev/demo.py` fills an empty Lab with invented reading, for looking at the interface
 
 ## Needs a person and real devices
 - The tab app on a real tab, and what the tab really names its screenshots
@@ -22,5 +23,5 @@
 
 ## Open
 - The first release: Actions, release, Run workflow (one click by the owner)
-- A stable signing key for the tab app, so updates install over the old one
+- A signing key for the tab app (`tab-app/make-signing-key.sh`, run once by the owner), so updates install over the old one
 - A licence, if the project is meant to be used by others

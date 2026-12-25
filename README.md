@@ -8,7 +8,13 @@ You never stop to file, title, tag or copy anything.
 
 Everything stays on your laptop, as plain files. No account, no chatbot, nothing sent anywhere.
 
-![Where you left off](docs/pictures/home.png)
+![Where you left off: a page half out of the ground, and the whole book as a strip of its pages](docs/pictures/home.webp)
+
+Every book is drawn as a strip of all its pages: lighter where you have read, amber where you kept something. Rest the pointer on it to see a page, click to go there.
+
+| A trail | A bench |
+|---|---|
+| ![A trail](docs/pictures/trail.webp) | ![A bench](docs/pictures/bench.webp) |
 
 ## Install (Linux laptop)
 
@@ -42,7 +48,8 @@ Now **Alt+K** keeps the exact second of a video with its captions, or the page y
 |---|---|
 | Screenshot a page on the tab | Finds the book and page, keeps what you underlined or highlighted |
 | Keep page 278, later page 284 | Marks 279 to 283 as probably read |
-| Press K in the Lab's reader | Keeps that page |
+| Press K in the Lab's reader | Keeps that page, or the lines you selected |
+| In the reader: C, Ctrl+F, N, F | Contents, find in the book, night page, just the page. Press ? anywhere for all the keys |
 | Press Alt+K in the browser | Keeps the second of the video, or the web page |
 | Drop a caption file on a course trail | Fills in the words around each moment you kept |
 | `peira run train.py` | Keeps what broke, what fixed it, and which page you were on |
@@ -70,11 +77,14 @@ To remove the program: `systemctl --user disable --now peira-lab; uv tool uninst
 ## For agents (optional)
 Switch it on in Settings, then add the command `peira agent` as an MCP server. For Claude Code: `claude mcp add peira -- peira agent`
 
+## Safety
+What was checked, what was fixed and what can't be protected against is in [docs/SECURITY.md](docs/SECURITY.md). Instruments made by other people are programs: read them before you use them.
+
 ## Limits, honestly
 - It reads PDFs. For other formats, export to PDF first.
 - Handwriting is kept as a picture, not turned into words. A page that is only handwriting is recognised by its looks, which works less often.
 - Protected video (some course sites) gives the second and the captions, not the picture.
-- Each new build of the tab app is signed differently for now, so updating means uninstalling, installing and pairing again. Your trails are on the laptop and unaffected.
+- Each new build of the tab app is signed differently until you make a signing key of your own, once, with `bash tab-app/make-signing-key.sh`. Without it, updating means uninstalling, installing and pairing again. Your trails are on the laptop and unaffected.
 
 ## Working on it
 `engine/` Python · `ui/` React · `extension/` · `tab-app/` Kotlin. How they talk: [docs/CONTRACT.md](docs/CONTRACT.md). State: [docs/PROGRESS.md](docs/PROGRESS.md).

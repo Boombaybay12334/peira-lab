@@ -195,7 +195,7 @@ function TrailView({ data, reload }: { data: TrailDetail; reload: () => void }) 
             <input aria-label="Write a line on this trail" placeholder="Write a line, if you want to" value={line} onChange={(e) => setLine(e.target.value)} />
             {line.trim() && <button className="link">Add it</button>}
           </form>
-          {events.length > 8 && choices.length > 2 && (
+          {events.length > 5 && choices.length > 2 && (
             <div className="chips" role="group" aria-label="Show">
               {choices.map((k) => <button key={k} className="chip" aria-pressed={shown === k} onClick={() => setShown(k)}>{capital(k)}</button>)}
             </div>
