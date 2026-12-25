@@ -1,8 +1,8 @@
 """The engine's address on this laptop: 127.0.0.1:4777. Everything needs the token."""
 from __future__ import annotations
-import asyncio, hmac, io, json, re, secrets, shutil, tarfile, tempfile, time
+import asyncio, hmac, io, json, os, re, secrets, shutil, tarfile, tempfile, time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool as pool
@@ -22,8 +22,19 @@ from .tablink import TabLink
 
 PORT = 4777
 WEB = Path(__file__).parent / "web"
-CSP = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-       "connect-src 'self'; worker-src 'self' blob:; frame-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# The window lives at its own name. Cookies are shared between every program on 127.0.0.1, whatever its port, so a
+# cookie there would be handed to any other local server the person opens. At peira.localhost it reaches only the Lab.
+WINDOW = "peira.localhost"
+
+
+def csp(home: str) -> str:
+    """Code may only come from the built interface: never from an instrument's folder, an upload or a kept picture."""
+    code = f"{home}/assets/ {home}/pdfjs/"
+    return (f"default-src 'none'; script-src {code} 'wasm-unsafe-eval'; worker-src {code}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+            f"connect-src 'self'; frame-src {home}/instrument-frame.html; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+LOOK_ONLY = {"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"}  # for files that came from elsewhere
 
 # An instrument may run its own code and draw. It has no network, no cookies and no way into the page around it.
 FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; frame-ancestors 'self'"
@@ -31,8 +42,8 @@ FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inlin
 
 def backup(lab: Lab, why: str = "manual") -> Path:
     """Everything except the index, which can be rebuilt, and earlier backups."""
-    d = lab.root.parent / f"{lab.root.name}-backups"; d.mkdir(exist_ok=True)
-    f = d / f"{now():%Y%m%d-%H%M%S}-{why}.tar.gz"; tmp = f.with_suffix(".part")
+    d = lab.root.parent / f"{lab.root.name}-backups"; d.mkdir(exist_ok=True); d.chmod(0o700)
+    f = d / f"{now():%Y%m%d-%H%M%S}-{why}.tar.gz"; tmp = f.with_suffix(".part"); tmp.touch(0o600)
     with lab.lock, tarfile.open(tmp, "w:gz", compresslevel=3) as t:
         t.add(lab.root, arcname=lab.root.name, filter=lambda i: None if "/.lab/index.db" in i.name or "/.lab/model" in i.name else i)
     tmp.rename(f); f.chmod(0o600)
@@ -47,6 +58,13 @@ class Engine:
         self.search = Search(self.lab, self.lib, self.meaning); self.benches = Benches(self.lab, self.lib); self.instruments = Instruments(self.lab)
         self.review = Review(self.lab); self.asks = Asks(self.lab); self.tab = TabLink(self.lab, self.catcher, **({"port": tab_port} if tab_port else {}))
         self.ext_file = self.lab.root / ".lab/extension.json"; self.ext = read_json(self.ext_file, {}); self.claim: dict | None = None
+        self.codes: dict[str, float] = {}  # one-time codes that open a window
+        self.pass_ = hmac.new(self.token.encode(), b"window", "sha256").hexdigest()
+
+    def code(self) -> str:
+        """Opens one window, once, within a minute. The real token never appears in an address or in the list of running programs."""
+        self.codes = {c: t for c, t in self.codes.items() if t > time.time()}
+        c = secrets.token_urlsafe(24); self.codes[c] = time.time() + 60; return c
 
     def up(self):
         self.waiting(); self.lib.start(); self.catcher.watch(); self.meaning.start(); self.tab.start()
@@ -80,30 +98,44 @@ def make_app(eng: Engine) -> FastAPI:
     async def life(app):
         await pool(eng.up); yield; await eng.down()
     app = FastAPI(title="Peira Lab", lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
-    hosts = {f"127.0.0.1:{eng.port}", f"localhost:{eng.port}"}
+    hosts = {f"127.0.0.1:{eng.port}", f"localhost:{eng.port}"}; window = f"{WINDOW}:{eng.port}"; home = f"http://{window}"; policy = csp(home)
     same = lambda a, b: bool(a and b) and hmac.compare_digest(a.encode(), b.encode())
+    no = lambda why, code=403: JSONResponse({"detail": why}, code)
+    EXT = {"/api/keep/web", "/api/keep/video", "/api/read/web", "/api/sites", "/api/state"}
 
     @app.middleware("http")
     async def door(req: Request, go):
-        if req.headers.get("host") not in hosts: return JSONResponse({"detail": "The Lab only answers to this computer."}, 403)
-        origin = req.headers.get("origin"); path = req.url.path; head = req.headers.get("x-peira-token")
-        ext = same(head, eng.ext.get("token"))
-        if origin and origin not in {f"http://{h}" for h in hosts} and not origin.startswith(("chrome-extension://", "moz-extension://")): return JSONResponse({"detail": "Websites can't talk to the Lab."}, 403)
-        if path == "/" and (t := req.query_params.get("token")) and same(t, eng.token):
-            r = RedirectResponse("/", 303); r.set_cookie("peira_token", eng.token, httponly=True, samesite="strict", max_age=400 * 86400); return r
-        owner = same(req.cookies.get("peira_token"), eng.token) or same(head, eng.token)
-        if path == "/api/pair/extension/claim": pass
-        elif ext and req.method == "GET" and path == "/api/settings": return JSONResponse({"theme": lab.settings["theme"]})
-        elif ext:
-            if not (path in ("/api/keep/web", "/api/keep/video", "/api/read/web", "/api/sites", "/api/state") or path.startswith("/api/events/") and req.method == "PATCH"): return JSONResponse({"detail": "The extension can't do that."}, 403)
-            eng.ext["last_seen"] = iso()
-        elif not owner:
-            if path.startswith(("/api", "/instruments")): return JSONResponse({"detail": "Open the Lab with: peira open"}, 401)
-            if path == "/": return Response("<!doctype html><meta charset=utf-8><title>Peira Lab</title><body style='background:#1b120d;color:#f1e4ce;font:20px serif;display:grid;place-items:center;height:90vh'><p>Open the Lab from a terminal with <b>peira open</b>, once. After that this page remembers you.</p>", 401, media_type="text/html")
-        r = await go(req)
-        r.headers["X-Content-Type-Options"] = "nosniff"; r.headers["Referrer-Policy"] = "no-referrer"
-        r.headers.setdefault("Content-Security-Policy", CSP); r.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        r = await guard(req, go)
+        r.headers["X-Content-Type-Options"] = "nosniff"; r.headers["Referrer-Policy"] = "no-referrer"; r.headers["X-DNS-Prefetch-Control"] = "off"
+        r.headers["Cross-Origin-Opener-Policy"] = "same-origin"; r.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), display-capture=()"
+        r.headers.setdefault("Content-Security-Policy", policy); r.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin"); r.headers.setdefault("Cache-Control", "no-store")
         return r
+
+    async def guard(req: Request, go):
+        host = req.headers.get("host"); path = req.url.path; origin = req.headers.get("origin"); head = req.headers.get("x-peira-token")
+        if host != window and host not in hosts: return no("The Lab only answers to this computer.")
+        if origin and origin != home and not (origin.startswith(("chrome-extension://", "moz-extension://")) and (head or path == "/api/pair/extension/claim")): return no("Websites can't talk to the Lab.")
+        private = path.startswith(("/api", "/instruments/"))
+        # The window: a cookie, only at the Lab's own name, and only for requests that its own pages make.
+        if host == window and req.headers.get("sec-fetch-site", "none") not in ("same-origin", "none") and (private or req.method != "GET"): return no("Websites can't talk to the Lab.")
+        if host != window and not private:
+            if req.method == "GET": return RedirectResponse(home + path + (f"?{req.url.query}" if req.url.query else ""), 307)
+        if path == "/" and (c := req.query_params.get("code")):
+            r = RedirectResponse("/", 303)
+            if eng.codes.pop(c, 0) > time.time(): r.set_cookie("peira_window", eng.pass_, httponly=True, samesite="strict", max_age=400 * 86400)
+            return r
+        if path == "/api/pair/extension/claim": return await go(req)
+        if head and same(head, eng.ext.get("token")):
+            if int(req.headers.get("content-length") or 0) > 40_000_000 or "chunked" in req.headers.get("transfer-encoding", ""): return no("That is too big to keep.", 413)
+            if req.method == "GET" and path == "/api/settings": return JSONResponse({"theme": lab.settings["theme"]})
+            req.state.extension = True; eng.ext["last_seen"] = iso()
+            return await go(req) if path in EXT or path.startswith("/api/events/") and req.method == "PATCH" else no("The extension can't do that.")
+        owner = same(head, eng.token) or host == window and same(req.cookies.get("peira_window"), eng.pass_)
+        if not owner and private: return no("Open the Lab with: peira open", 401)
+        if not owner and path == "/":
+            return Response("<!doctype html><meta charset=utf-8><title>Peira Lab</title><body style='background:#3a2519;color:#f1e4ce;font:20px/1.5 serif;display:grid;place-content:center;height:90vh;text-align:center'>"
+                            "<p>To open the Lab in this browser, type <b>peira open</b> in a terminal, once.</p><p><a style='color:#e8a063' href='/'>I've done that already</a></p>", 401, media_type="text/html")
+        return await go(req)
 
     @app.exception_handler(NotFound)
     async def nf(_, ex): return JSONResponse({"detail": str(ex)}, 404)
@@ -111,6 +143,11 @@ def make_app(eng: Engine) -> FastAPI:
     async def ve(_, ex): return JSONResponse({"detail": str(ex)}, 400)
     @app.exception_handler(PermissionError)
     async def pe(_, ex): return JSONResponse({"detail": str(ex)}, 403)
+
+    @app.post("/api/window")
+    def new_window(req: Request):
+        if not same(req.headers.get("x-peira-token"), eng.token): raise PermissionError("Only the peira command can do this.")
+        return {"url": f"{home}/?code={eng.code()}"}
 
     # ---- state and live updates
     @app.get("/api/state")
@@ -137,15 +174,23 @@ def make_app(eng: Engine) -> FastAPI:
     # ---- trails and moments
     def picture_of(e): return f"/api/{e['capture']}" if e.get("capture") else None
 
-    def trail_info(slug):
-        t = lab.trail(slug); es = lab.events(trail=slug); last = es[-1] if es else None
+    def trace_of(doc, traces):
+        d = lib.docs[doc]; t = traces.get(doc) or {}
+        return {"doc": doc, "title": d["title"], "pages": d["pages"], **{k: t.get(k, []) for k in ("kept", "read", "likely")}, "at": t.get("at")}
+
+    def trail_info(slug, traces=None):
+        t = lab.trail(slug); es = lab.events(trail=slug); last = es[-1] if es else None; traces = lab.traces() if traces is None else traces
+        mine = [e for e in reversed(es) if e["by"] == "you"]
+        spot = next((e["source"] for e in mine if not e.get("likely") and (e["source"].get("doc") in lib.docs and e["source"].get("page") or e["source"]["type"] in ("video", "web") and e["source"].get("url") and not e.get("transcript"))), None)
+        said = next((e for e in mine if e["marks"] or e["caption"] or e["kind"] == "wrote"), None)
         cover = next((picture_of(e) for e in reversed(es) if e.get("capture")), None)
         if not cover and last and last["source"].get("doc") in lib.docs and last["source"].get("page"): cover = f"/api/library/{last['source']['doc']}/page/{last['source']['page']}.png?w=900"
         n = lambda *k: sum(e["kind"] in k and not e.get("likely") for e in es)
-        return {**t, "updated": last["ts"] if last else t["created"], "counts": {"kept": n("kept"), "read": n("read"), "watched": n("watched"), "ran": n("ran", "broke", "fixed")}, "cover": cover, "last": last and {k: v for k, v in last.items() if k != "text"} | {"text": last["text"][:400]}}
+        return {**t, "ground": t.get("ground"), "spot": spot, "said": said and {"text": (said["marks"][0] if said["marks"] else said["caption"] or said["text"])[:400], "page": said["source"].get("page"), "id": said["id"], "mark": bool(said["marks"])},
+                "traces": [trace_of(d, traces) for d in t.get("sources", []) if d in lib.docs], "updated": last["ts"] if last else t["created"], "counts": {"kept": n("kept"), "read": n("read"), "watched": n("watched"), "ran": n("ran", "broke", "fixed")}, "cover": cover, "last": last and {k: v for k, v in last.items() if k != "text"} | {"text": last["text"][:400]}}
 
     @app.get("/api/trails")
-    def trails(): return sorted((trail_info(s) for s in lab.trail_slugs()), key=lambda t: when(t["updated"]), reverse=True)
+    def trails(): traces = lab.traces(); return sorted((trail_info(s, traces) for s in lab.trail_slugs()), key=lambda t: when(t["updated"]), reverse=True)
     @app.post("/api/trails")
     def new_trail(title: str = Body(...), kind: str = Body("topic")): return trail_info(lab.create_trail(title, kind)["slug"])
     @app.patch("/api/trails/{slug}")
@@ -153,6 +198,7 @@ def make_app(eng: Engine) -> FastAPI:
         t = lab.trail(slug)
         if new.get("title", "").strip(): t["title"] = " ".join(new["title"].split())[:160]
         if new.get("kind") in ("book", "course", "topic", "project"): t["kind"] = new["kind"]
+        if new.get("ground") in range(6) and not isinstance(new["ground"], bool): t["ground"] = new["ground"]
         lab.save_trail(t); return trail_info(slug)
     @app.delete("/api/trails/{slug}")
     def del_trail(slug: str): lab.delete_trail(slug); return {"ok": True}
@@ -162,11 +208,19 @@ def make_app(eng: Engine) -> FastAPI:
         for e in lab.events(trail=slug): ss.setdefault(e["session"], []).append({**e, "text": e["text"][:3000]})
         out = [{"id": k, "start": v[0]["ts"], "end": v[-1]["ts"], "events": v} for k, v in ss.items()]
         return {"trail": trail_info(slug), "sessions": sorted(out, key=lambda s: when(s["start"]), reverse=True)}
+    @app.get("/api/recent")
+    def recent(limit: int = 12):
+        """The newest things the person kept, from every trail."""
+        es = lab.events(kinds=("kept", "watched", "wrote", "fixed"), newest=True, limit=max(1, min(limit, 60)) * 2)
+        return [{**e, "text": e["text"][:400], "trail_title": lab.trail(e["trail"])["title"]} for e in es if e["by"] == "you" and not e.get("transcript")][:max(1, min(limit, 60))]
     @app.get("/api/events/{id}")
     def one(id: str): return lab.event(id)
     @app.patch("/api/events/{id}")
-    def edit(id: str, new: dict = Body(...)):
+    def edit(id: str, req: Request, new: dict = Body(...)):
         ch = {}
+        if getattr(req.state, "extension", False):  # it may finish the caption of what it just kept, and nothing else
+            e = lab.event(id); new = {"caption": new.get("caption")}
+            if e["source"]["type"] not in ("web", "video") or e["by"] != "you" or now() - when(e["ts"]) > timedelta(days=7): raise PermissionError("The extension can't change that.")
         if isinstance(new.get("caption"), str): ch["caption"] = new["caption"].strip()[:20000]
         if isinstance(new.get("trail"), str): ch["trail"] = new["trail"]
         return lab.change(id, **ch) if ch else lab.event(id)
@@ -193,7 +247,7 @@ def make_app(eng: Engine) -> FastAPI:
     def capture(path: str):
         p = lab.inside("captures/" + path)
         if not p.is_relative_to((lab.root / "captures").resolve()) or not p.is_file(): raise NotFound("That picture is gone.")
-        return FileResponse(p, headers={"Cache-Control": "private, max-age=86400"})
+        return FileResponse(p, headers={"Cache-Control": "private, max-age=86400", **LOOK_ONLY})
     @app.post("/api/trails/{slug}/captions")
     async def caps(slug: str, file: UploadFile = File(...), source: str | None = Form(None)): return await pool(eng.keeper.add_captions, slug, await file.read(), file.filename or "captions", source)
     @app.post("/api/trails/{slug}/export")
@@ -209,7 +263,7 @@ def make_app(eng: Engine) -> FastAPI:
                         "near": {"trail": near, "title": lab.trail(near)["title"]} if near in lab.trail_slugs() else None, "guess": {**g, "title": lib.docs[g["doc"]]["title"]} if g and g["doc"] in lib.docs else None})
         return out
     @app.get("/api/tray/{id}/picture")
-    def tray_pic(id: str): eng.catcher.tray_item(id); return FileResponse(lab.root / f"tray/{id}.jpg", headers={"Cache-Control": "no-store"})
+    def tray_pic(id: str): eng.catcher.tray_item(id); return FileResponse(lab.root / f"tray/{id}.jpg", headers={"Cache-Control": "no-store", **LOOK_ONLY})
     @app.post("/api/tray/{id}/place")
     def place(id: str, how: dict = Body(...)): return eng.catcher.place(id, **{k: how.get(k) for k in ("trail", "new_trail_title", "doc", "page", "caption")})
     @app.delete("/api/tray/{id}")
@@ -226,7 +280,8 @@ def make_app(eng: Engine) -> FastAPI:
         if not a: f.unlink(missing_ok=True)
         return {"added": a, "skipped": s}
     @app.get("/api/library")
-    def library(): return [lib.public(d) for d in lib.docs.values()]
+    def library():
+        traces = lab.traces(); return [{**lib.public(d), "trace": trace_of(d["id"], traces), "last": (traces.get(d["id"]) or {}).get("ts")} for d in lib.docs.values()]
     @app.post("/api/library")
     async def add(req: Request):
         if req.headers.get("content-type", "").startswith("multipart/"):
@@ -251,6 +306,8 @@ def make_app(eng: Engine) -> FastAPI:
         b = io.BytesIO(); lib.render(id, n, max(80, min(w, 2400))).save(b, "PNG", compress_level=3); return Response(b.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
     @app.get("/api/library/{id}/page/{n}/text")
     def ptext(id: str, n: int): return {"text": lib.text(id, n)}
+    @app.get("/api/library/{id}/find")
+    def in_book(id: str, q: str): return eng.search.inside(id, q[:200])
 
     # ---- keeping from the laptop
     @app.post("/api/read")
@@ -321,7 +378,7 @@ def make_app(eng: Engine) -> FastAPI:
     @app.post("/api/instruments")
     def mk(name: str = Body(..., embed=True)): return eng.instruments.create(name)
     @app.get("/instruments/{name}/{file:path}")
-    def insf(name: str, file: str): return FileResponse(eng.instruments.file(name, file), headers={"Cache-Control": "no-cache"})
+    def insf(name: str, file: str): return FileResponse(eng.instruments.file(name, file), headers={"Cache-Control": "no-cache", **LOOK_ONLY})
     @app.post("/api/instruments/{name}/data")
     def insd(name: str, params: dict | None = Body(default=None, embed=True)): return eng.instruments.data(name, params or {})
 
@@ -403,4 +460,5 @@ def make_app(eng: Engine) -> FastAPI:
 
 def serve(root: Path | None = None, port: int = PORT):
     import uvicorn
+    os.umask(0o077)  # whatever the Lab writes is for this person only
     eng = Engine(root, port); uvicorn.run(make_app(eng), host="127.0.0.1", port=port, log_level="warning", access_log=False, timeout_graceful_shutdown=3)

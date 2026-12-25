@@ -39,7 +39,7 @@ object Sender {
                     System.currentTimeMillis(), item.uuid, item.name, item.app, item.taken,
                     item.text, picture,
                 )
-                val kept = Messages.kept(link.post(found.first, "/tab/keep", plain))
+                val kept = Messages.kept(link.post(found.first, "/tab/keep", plain), item.uuid)
                 val line = Messages.keptLine(kept)
                 store.set(item.key, if (kept.placed) State.KEPT else State.TRAY, line)
                 item.file?.let { File(it).delete() } // our own copy of a shared picture

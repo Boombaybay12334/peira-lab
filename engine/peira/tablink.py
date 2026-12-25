@@ -1,7 +1,7 @@
 """The only door that opens towards the home network, and only while a tab is paired. Everything on it is encrypted
 with a key that travels inside the QR code, never over the network."""
 from __future__ import annotations
-import base64, json, os, secrets, socket, threading, time
+import asyncio, base64, json, os, secrets, socket, threading, time
 from datetime import datetime
 import io, segno, uvicorn
 from urllib.parse import quote
@@ -63,7 +63,8 @@ class TabLink:
 
     def start(self):
         if not self.pair or self.server: return
-        self.server = uvicorn.Server(uvicorn.Config(self.app, host="0.0.0.0", port=self.port, log_level="warning", access_log=False))
+        self.server = uvicorn.Server(uvicorn.Config(self.app, host="0.0.0.0", port=self.port, log_level="warning", access_log=False,
+                                                   limit_concurrency=16, timeout_keep_alive=5, h11_max_incomplete_event_size=16384))
         self.server.install_signal_handlers = lambda: None
         threading.Thread(target=self.server.run, name="tab", daemon=True).start()
         try:
@@ -88,11 +89,16 @@ class TabLink:
 
         async def take(req: Request, path: str) -> tuple[dict, bytes] | None:
             if not self.pair or req.headers.get("x-peira-device") != self.pair["device"]: return None
-            if int(req.headers.get("content-length") or 0) > MAX_BODY: return None
-            body = b""
-            async for chunk in req.stream():
-                body += chunk
-                if len(body) > MAX_BODY: return None
+            # Until the seal is checked this could be anyone on the network: read little, and not for long.
+            try:
+                if int(req.headers.get("content-length") or 0) > MAX_BODY: return None
+                body = bytearray()
+                async with asyncio.timeout(90):
+                    async for chunk in req.stream():
+                        body += chunk
+                        if len(body) > MAX_BODY: return None
+            except (ValueError, TimeoutError): return None
+            body = bytes(body)
             try:
                 plain = unseal(self.key(), f"{self.pair['device']}|{path}", body)
                 head, _, rest = plain.partition(b"\n"); h = json.loads(head)

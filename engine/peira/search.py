@@ -133,6 +133,15 @@ class Search:
         return {"results": res, "took_ms": round((time.perf_counter() - t0) * 1000, 1), "layers": layers}
 
 
+    def inside(self, doc: str, q: str, limit: int = 200) -> dict:
+        """Every page of one book that has all of these words, in page order."""
+        self.lib.get(doc); toks = re.findall(r"[^\W_]+", q.lower())
+        if not toks: return {"pages": []}
+        fts = " AND ".join([f'"{t}"' for t in toks[:-1]] + [f'"{toks[-1]}"*' if len(toks[-1]) > 2 else f'"{toks[-1]}"'])
+        rows = self.lab.db.execute("select p.n,p.t from pages_fts f join pages p on p.rowid=f.rowid where pages_fts match ? and p.doc=? order by p.n limit ?", (fts, doc, limit))
+        return {"pages": [{"page": n, "snippet_html": snippet(t, toks, 120)} for n, t in rows]}
+
+
 def snippet(t: str, toks: list[str], size: int = 210) -> str:
     t = " ".join(t.split()); stems = [x[:max(3, len(x) - 2)] if len(x) > 4 else x for x in toks]
     rx = re.compile(r"\b(" + "|".join(map(re.escape, sorted(set(stems), key=len, reverse=True))) + r")\w*", re.I)

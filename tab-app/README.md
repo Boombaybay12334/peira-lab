@@ -9,10 +9,10 @@ It never records or watches the screen. It only looks at new files in the Screen
 1. Open the project on github.com and choose **Actions**, then **tab app**.
 2. Open the newest run with a green tick.
 3. At the bottom, under **Artifacts**, download **peira-tab-app**. It is a zip file.
-4. Unzip it. Inside is `app-debug.apk`.
+4. Unzip it. Inside is `peira-lab-tab.apk`.
 
 ## Install it, the easy way (no cable)
-1. Get `app-debug.apk` onto the tab (download it there, or copy it over).
+1. Get `peira-lab-tab.apk` onto the tab (download it there, or copy it over).
 2. On the tab, open **My Files** and tap the file.
 3. The tab asks to allow installing from this app. Allow it, then tap **Install**.
    If Samsung's **Auto Blocker** stops it: Settings, Security and privacy, Auto Blocker, turn it off,
@@ -22,7 +22,7 @@ It never records or watches the screen. It only looks at new files in the Screen
 1. On the tab: Settings, About tablet, Software information, tap **Build number** seven times.
 2. Settings, Developer options, turn on **USB debugging**.
 3. Plug the tab into the laptop and tap **Allow** on the tab.
-4. On the laptop: `adb install -r app-debug.apk`
+4. On the laptop: `adb install -r peira-lab-tab.apk`
 5. Turn USB debugging off again.
 
 ## Pair it

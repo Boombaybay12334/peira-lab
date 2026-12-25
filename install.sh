@@ -13,14 +13,17 @@ if ! command -v uv >/dev/null; then
   if command -v pacman >/dev/null; then sudo pacman -S --needed uv; else echo "Please install uv first: https://docs.astral.sh/uv/"; exit 1; fi
 fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-if [ $# -gt 0 ]; then cp "$1" "$tmp/"
-elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then gh release download -R "$repo" -p '*.whl' -D "$tmp"
+versions="$tmp/tested-versions.txt"
+if [ $# -gt 0 ]; then cp "$1" "$tmp/"; cp "${2:-$(dirname "$0")/engine/tested-versions.txt}" "$versions" 2>/dev/null || : > "$versions"
+elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then gh release download -R "$repo" -p '*.whl' -p tested-versions.txt -D "$tmp"
 else
   url=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | grep -o 'https://[^"]*\.whl' | head -1) || true
   [ -n "${url:-}" ] || { echo "I can't see the release. If the project is private, run 'gh auth login' first."; exit 1; }
   curl -fsSL "$url" -o "$tmp/$(basename "$url")"
+  curl -fsSL "${url%/*}/tested-versions.txt" -o "$versions"
 fi
-uv tool install --force --python 3.13 "$(ls "$tmp"/*.whl)[all]"
+# Exactly the versions the Lab was tested with, so a change elsewhere can't break or endanger it.
+uv tool install --force --python 3.13 --constraints "$versions" "$(ls "$tmp"/*.whl)[all]"
 uv tool update-shell >/dev/null 2>&1 || true
 export PATH="$(uv tool dir --bin):$PATH"
 exec peira setup

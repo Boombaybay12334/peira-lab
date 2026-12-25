@@ -36,9 +36,11 @@ object Messages {
         )
     }
 
-    fun kept(answer: ByteArray): Kept {
+    /** The answer must be about this very picture: an old one, played back by someone on the network, is not. */
+    fun kept(answer: ByteArray, id: String): Kept {
         val o = Json.parseObject(String(answer, Charsets.UTF_8).trim())
         require(o["ok"] == true) { "the laptop did not say ok" }
+        require(o["id"] == id) { "this answer is about something else" }
         return Kept(
             placed = o["placed"] == true,
             title = o["title"] as? String,

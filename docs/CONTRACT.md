@@ -47,7 +47,7 @@ Every part is built against this file. Change it first, then the code.
 - `by` is `you` or `agent:<name>`; agent items are always labelled.
 
 ## HTTP API
-Engine listens on `127.0.0.1:4777` only. Every request needs the token: cookie `peira_token` (set by opening `/?token=…`) or header `X-Peira-Token`. Requests whose Host is not `127.0.0.1:4777`/`localhost:4777` are refused. Errors: `{"detail":"plain sentence"}`. JSON unless stated.
+Engine listens on `127.0.0.1:4777` only. Programs (the `peira` command, the extension) send the header `X-Peira-Token` to `127.0.0.1:4777`. The window lives at `http://peira.localhost:4777`, because cookies on `127.0.0.1` are shared with every other local server: `POST /api/window` (header token only) gives `{url}` with a one-time `?code=` that works once, for a minute, and sets the cookie `peira_window`, which is honoured only at that name and only for same-origin requests. Pages asked for at `127.0.0.1` are sent on to it. Any other Host is refused. Errors: `{"detail":"plain sentence"}`. JSON unless stated.
 
 | Method, path | Body → answer |
 |---|---|

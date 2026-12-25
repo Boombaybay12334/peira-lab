@@ -13,6 +13,7 @@ def secs(h, m, s, ms) -> float:
 
 def parse(raw: bytes) -> list[dict]:
     """→ [{start, end, text}], start None when the file has no times."""
+    if len(raw) > 5_000_000: raise ValueError("This file is too big to be captions.")
     for enc in ("utf-8-sig", "utf-16", "cp1252"):
         try:
             t = raw.decode(enc); break
@@ -43,7 +44,7 @@ def parse(raw: bytes) -> list[dict]:
 
 
 def tidy(s: str) -> str:
-    return " ".join(html.unescape(re.sub(r"<[^>]+>|\{\\[^}]+\}", "", s)).split())
+    return " ".join(html.unescape(re.sub(r"<[^<>]+>|\{\\[^{}]+\}", "", s)).split())
 
 
 def around(cues: list[dict], second: float, before: float = 25, after: float = 15) -> str:

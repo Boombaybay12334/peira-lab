@@ -66,6 +66,7 @@ class Instruments:
         f = self.dir(name) / "data.py"
         if not f.exists(): raise NotFound("This instrument has no data.py.")
         run = "import sys,json,importlib.util as u;s=u.spec_from_file_location('data',sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m);r=m.data(json.load(sys.stdin));sys.stdout.write('\\x1e'+json.dumps(r))"
-        r = subprocess.run([sys.executable, "-c", run, str(f)], input=json.dumps(params), capture_output=True, text=True, timeout=30, cwd=self.lab.root)
+        try: r = subprocess.run([sys.executable, "-c", run, str(f)], input=json.dumps(params), capture_output=True, text=True, timeout=30, cwd=self.lab.root)
+        except subprocess.TimeoutExpired: raise ValueError("data.py took longer than 30 seconds, so it was stopped.")
         if r.returncode: raise ValueError(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "data.py stopped.")
         return json.loads(r.stdout.rsplit("\x1e", 1)[1])

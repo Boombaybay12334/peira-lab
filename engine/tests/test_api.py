@@ -14,11 +14,31 @@ def web(eng):
 
 
 def test_the_door(eng, web):
-    bare = TestClient(web.app, base_url="http://127.0.0.1:4777"); assert bare.get("/api/state").status_code == 401
-    assert TestClient(web.app, base_url="http://evil.example").get("/api/state", headers={"X-Peira-Token": eng.token}).status_code == 403
+    at = lambda base, **h: TestClient(web.app, base_url=base, headers=h, follow_redirects=False); home = "http://peira.localhost:4777"
+    bare = at(home); assert bare.get("/api/state").status_code == 401 and bare.get("/").status_code == 401
+    assert at("http://evil.example", **{"X-Peira-Token": eng.token}).get("/api/state").status_code == 403
     assert web.get("/api/state", headers={"Origin": "https://evil.example"}).status_code == 403
-    r = bare.get(f"/?token={eng.token}", follow_redirects=False); assert r.status_code == 303 and "httponly" in r.headers["set-cookie"].lower(); assert bare.get("/api/state").status_code == 200
-    assert "default-src 'none'" in web.get("/api/state").headers["content-security-policy"]
+    # a code opens one window, once
+    code = web.post("/api/window").json()["url"].split("=")[1]; r = bare.get(f"/?code={code}"); assert r.status_code == 303 and "httponly" in r.headers["set-cookie"].lower() and eng.token not in r.headers["set-cookie"]
+    assert bare.get("/api/state").status_code == 200 and "set-cookie" not in at(home).get(f"/?code={code}").headers and "set-cookie" not in at(home).get(f"/?token={eng.token}").headers
+    assert bare.post("/api/window").status_code == 403
+
+
+def test_the_window_pass_is_useless_anywhere_else(eng, web):
+    """Cookies on 127.0.0.1 reach every local program. The pass must not live there, nor work there."""
+    c = {"Cookie": f"peira_window={eng.pass_}"}
+    assert TestClient(web.app, base_url="http://127.0.0.1:4777", headers=c).get("/api/state").status_code == 401
+    x = TestClient(web.app, base_url="http://127.0.0.1:4777", follow_redirects=False).get("/t/some-trail"); assert x.status_code == 307 and x.headers["location"] == "http://peira.localhost:4777/t/some-trail" and "set-cookie" not in x.headers
+    w = TestClient(web.app, base_url="http://peira.localhost:4777", headers=c); assert w.get("/api/state").status_code == 200
+    for site in ("cross-site", "same-site"): assert w.get("/api/state", headers={"Sec-Fetch-Site": site}).status_code == 403
+    assert w.post("/api/trails", json={"title": "x"}, headers={"Origin": "http://127.0.0.1:8888"}).status_code == 403
+
+
+def test_code_only_comes_from_the_interface(eng, web):
+    p = web.get("/api/state").headers["content-security-policy"]; scripts = p.split("script-src")[1].split(";")[0]
+    assert "'self'" not in scripts and "unsafe-inline" not in scripts and "/assets/" in scripts
+    assert web.get("/instruments/map/index.js").headers["content-security-policy"].startswith("sandbox")
+    e = web.post("/api/keep/page", json={"doc": eng.ids["The Alpha Book"], "page": 2}).json(); assert web.get("/api/" + e["capture"]).headers["content-security-policy"].startswith("sandbox")
 
 
 def test_extension_gets_little(eng, web):
@@ -27,6 +47,8 @@ def test_extension_gets_little(eng, web):
     t = x.post("/api/pair/extension/claim", json={"code": code}).json()["token"]; x.headers["X-Peira-Token"] = t
     assert x.post("/api/pair/extension/claim", json={"code": code}).status_code == 403
     assert x.post("/api/keep/video", json={"url": "https://v.example/1", "title": "V", "second": 5}).status_code == 200
+    mine = web.get("/api/recent").json()[0]; assert x.patch(f"/api/events/{mine['id']}", json={"caption": "hi", "trail": "elsewhere"}).json()["caption"] == "hi"
+    page = web.post("/api/keep/page", json={"doc": eng.ids["The Alpha Book"], "page": 2}).json(); assert x.patch(f"/api/events/{page['id']}", json={"caption": "no"}).status_code == 403
     assert x.get("/api/trails").status_code == 403 and x.get("/api/search?q=a").status_code == 403
 
 
@@ -89,6 +111,22 @@ def test_agent_door(eng, web):
         th = threading.Thread(target=answer, args=(allow,)); th.start(); r = web.post("/api/agent/run_code", json={"agent": "claude", "source": "print(7*6)"}); th.join()
         assert r.status_code == (200 if allow else 403)
     assert r.json()["text"].strip() == "42" and eng.lab.events()[-1]["by"] == "agent:claude"
+
+
+def test_an_agent_cannot_hide_what_it_runs(eng, web):
+    from peira.asks import in_plain_sight
+    web.put("/api/settings", json={"agent": True}); assert web.post("/api/agent/run_code", json={"source": "#" * 20001}).status_code == 400 and not eng.asks.list()
+    assert in_plain_sight("a\u202eb\u200b\tc\n") == "a⟨U+202E⟩b⟨U+200B⟩\tc\n"
+
+
+def test_traces_and_finding_in_a_book(eng, web):
+    a = eng.ids["The Alpha Book"]
+    for p in (4, 9): web.post("/api/keep/page", json={"doc": a, "page": p, "selection": "a marked line"})
+    for p in (5, 6, 7): web.post("/api/read", json={"doc": a, "page": p, "seconds": 40})
+    t = web.get("/api/trails").json()[0]; tr = t["traces"][0]; assert tr["kept"] == [4, 9] and tr["read"] == [[5, 7]] and tr["at"] == 7 and t["said"]["text"] == "a marked line" and t["spot"]["page"]
+    assert next(d for d in web.get("/api/library").json() if d["id"] == a)["trace"]["kept"] == [4, 9]
+    word = next(w for w in eng.lib.text(a, 6).split() if w.isalpha() and len(w) > 7); r = web.get(f"/api/library/{a}/find", params={"q": word}).json()["pages"]; assert 6 in [x["page"] for x in r] and "<mark>" in r[0]["snippet_html"]
+    assert web.patch(f"/api/trails/{t['slug']}", json={"ground": 3}).json()["ground"] == 3 and web.patch(f"/api/trails/{t['slug']}", json={"ground": 77}).json()["ground"] == 3
 
 
 def test_tab_link(eng, web):

@@ -9,8 +9,14 @@ class NoReader(RuntimeError):
     pass
 
 
+FORMATS = ("JPEG", "PNG", "WEBP")  # nothing else: some rarer formats are programs in disguise (EPS starts Ghostscript)
+MOST_PIXELS = 80_000_000
+
+
 def open_picture(data: bytes) -> Image.Image:
-    im = Image.open(io.BytesIO(data))
+    im = Image.open(io.BytesIO(data), formats=FORMATS)
+    if im.width * im.height > MOST_PIXELS:
+        raise ValueError("This picture is too large to open safely.")
     im.draft("RGB", (4000, 4000))
     return ImageOps.exif_transpose(im).convert("RGB")
 

@@ -28,6 +28,8 @@ def alive() -> bool:
 UNIT = """[Unit]
 Description=Peira Lab
 [Service]
+UMask=0077
+NoNewPrivileges=yes
 ExecStart={exe} start --quiet
 Restart=on-failure
 RestartSec=3
@@ -48,7 +50,7 @@ def start(a):
 
 def open_(a):
     if not alive(): raise SystemExit("The Lab isn't running. Start it with: peira start")
-    url = f"http://127.0.0.1:{port()}/?token={token(home())}"
+    url = call("POST", "/api/window")["url"]  # works once, for a minute
     for b in ("chromium", "google-chrome-stable", "google-chrome", "brave", "vivaldi-stable", "microsoft-edge-stable"):
         if shutil.which(b): subprocess.Popen([b, f"--app={url}"], stdout=-3, stderr=-3, start_new_session=True); return
     if not webbrowser.open(url): print(url)

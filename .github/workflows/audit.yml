@@ -1,0 +1,23 @@
+name: known holes
+# Once a week: has anyone published a security hole in something the Lab is built from? GitHub emails you if so.
+on:
+  schedule: [{ cron: "23 4 * * 1" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: "22" }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: cd ui && npm audit --omit=dev --audit-level=moderate
+        if: always()
+      - run: cd extension && npm audit --omit=dev --audit-level=moderate
+        if: always()
+      # Left out: a crash in Pillow's ImageMath with TIFF files. The Lab uses neither.
+      - run: uvx pip-audit@2.10.1 -r engine/tested-versions.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940 --ignore-vuln GHSA-rr9w-vmjp-9cg9
+        if: always()

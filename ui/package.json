@@ -22,10 +22,10 @@
     "@fontsource/gfs-neohellenic": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "codemirror": "^6.0.2",
-    "pdfjs-dist": "^5.7.284",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.30.6"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -35,6 +35,6 @@
     "@vitejs/plugin-react": "^5.2.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

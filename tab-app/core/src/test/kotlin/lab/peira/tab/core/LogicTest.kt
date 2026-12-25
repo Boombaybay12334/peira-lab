@@ -76,9 +76,10 @@ class LogicTest {
 
     @Test
     fun replies() {
-        val kept = Messages.kept("""{"ok":true,"id":"x","placed":true,"title":"Dive into Deep Learning","page":281}""".toByteArray())
+        val kept = Messages.kept("""{"ok":true,"id":"x","placed":true,"title":"Dive into Deep Learning","page":281}""".toByteArray(), "x")
         assertEquals("Kept, page 281 · Dive into Deep Learning", Messages.keptLine(kept))
-        val tray = Messages.kept("""{"ok":true,"id":"x","placed":false}""".toByteArray())
+        val tray = Messages.kept("""{"ok":true,"id":"x","placed":false}""".toByteArray(), "x")
+        org.junit.Assert.assertThrows(Exception::class.java) { Messages.kept("""{"ok":true,"id":"older","placed":true}""".toByteArray(), "x") }
         assertEquals("Kept, waiting in the tray", Messages.keptLine(tray))
         val hello = Messages.hello("""{"ok":true,"name":"cachyos","apps":["Chrome"],"send_all_apps":false}""".toByteArray())
         assertEquals(Messages.Hello("cachyos", listOf("Chrome"), false), hello)

@@ -154,6 +154,25 @@ def test_many_threads_never_mix_answers(eng):
     with ThreadPoolExecutor(12) as p: assert all(p.map(look, range(6000)))
 
 
+def test_only_ordinary_pictures_are_opened():
+    from peira import ocr
+    import io
+    for bad in (b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n", b"II*\x00\x08\x00\x00\x00"):
+        with pytest.raises(Exception): ocr.open_picture(bad)
+    b = io.BytesIO(); Image.new("1", (12000, 9000)).save(b, "PNG")
+    with pytest.raises(ValueError): ocr.open_picture(b.getvalue())
+
+
+def test_words_from_the_web_cannot_run_in_a_notes_app(eng):
+    e = eng.keeper.web("https://x.example/a", "Title\n```dataviewjs\nalert(1)", "t", "pick `$= dv.pages()` <script> [[x]]")
+    md = (eng.lab.root / "trails" / e["trail"] / "trail.md").read_text(); assert "\n```" not in md and "`$=" not in md.replace("\\`", "") and "<script" not in md.replace("\\<", "")
+
+
+def test_captions_do_not_hang():
+    t = time.perf_counter(); captions.parse(b"1\n00:00:01,000 --> 00:00:02,000\n" + b"<" * 400000); captions.parse(b"1\n00:00:01,000 --> 00:00:02,000\n" + b"{\\" * 200000); assert time.perf_counter() - t < 3
+    with pytest.raises(ValueError): captions.parse(b"x" * 5_000_001)
+
+
 def test_captions():
     srt = b"1\r\n00:14:20,000 --> 00:14:25,500\r\n<i>The gradient</i> points uphill\r\n\r\n2\r\n00:14:26,000 --> 00:14:30,000\r\nso we walk the other way\r\n\r\n3\r\n00:20:00,000 --> 00:20:02,000\r\nlater\r\n"
     c = captions.parse(srt); assert c[0]["start"] == 860 and c[0]["text"] == "The gradient points uphill"

@@ -288,28 +288,54 @@ class Lab:
         write_atomic(self.root / rel, data)
         return rel
 
+    # ---- what has been read and kept of each document, for drawing it
+    def traces(self) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        for doc, page, kind, pages, likely, ts in self.db.execute("select doc,page,kind,json_extract(j,'$.source.pages'),json_extract(j,'$.likely'),ts from events where doc is not null and page is not null order by julianday(ts)"):
+            t = out.setdefault(doc, {"kept": set(), "read": [], "likely": [], "at": page, "ts": ts})
+            if kind == "read": t["likely" if likely else "read"].append(json.loads(pages) if pages else [page, page])
+            else: t["kept"].add(page)
+            if not likely: t["at"], t["ts"] = (json.loads(pages)[1] if pages else page), ts
+        for t in out.values():
+            t["kept"] = sorted(t["kept"]); t["read"], t["likely"] = joined(t["read"]), joined(t["likely"])
+        return out
+
     # ---- the copy a person can read in Obsidian
     def _readable(self, slug: str):
-        t = self.trail(slug); out = [f"# {t['title']}\n"]; day = None
+        t = self.trail(slug); out = [f"# {line(t['title'])}\n"]; day = None
         for e in self._read_events(slug):
             w = when(e["ts"]); s = e["source"]
             if w.date() != day:
                 day = w.date(); out.append(f"\n## {w:%A %d %B %Y}\n")
             where = f"page {s['page']}" if s.get("page") else clock(s["second"]) if s.get("second") is not None else ""
             pg = s.get("pages")
-            head = {"read": f"Read pages {pg[0]} to {pg[1]}" if pg else f"Read {s.get('title', '')}", "kept": f"Kept {where}", "watched": f"Kept at {where}",
+            head = {"read": f"Read pages {pg[0]} to {pg[1]}" if pg else f"Read {line(s.get('title', ''))}", "kept": f"Kept {where}", "watched": f"Kept at {where}",
                     "ran": "Ran", "broke": "Broke", "fixed": "Fixed", "wrote": "Wrote"}[e["kind"]].strip()
-            out.append(f"- **{w:%H:%M}** {head}{' (probably)' if e.get('likely') else ''}" + (f" · {s['title']}" if s.get("title") and s["title"] != t["title"] else ""))
-            if e["by"] != "you": out.append(f"    - added by {e['by']}")
-            if e["caption"]: out.append(f"    - {e['caption']}")
-            out += [f"    - > {m}" for m in e["marks"]]
-            if e["kind"] == "wrote": out.append(f"    - {e['text']}")
+            out.append(f"- **{w:%H:%M}** {head}{' (probably)' if e.get('likely') else ''}" + (f" · {line(s['title'])}" if s.get("title") and s["title"] != t["title"] else ""))
+            if e["by"] != "you": out.append(f"    - added by {line(e['by'])}")
+            if e["caption"]: out += [f"    - {x if e['by'] == 'you' else line(x)}" for x in e["caption"].splitlines() if x.strip()]
+            out += [f"    - > {line(m)}" for m in e["marks"]]
+            if e["kind"] == "wrote": out += [f"    - {x if e['by'] == 'you' else line(x)}" for x in e["text"].splitlines() if x.strip()]
             if e.get("capture"): out.append(f"    - ![](../../{e['capture']})")
             if s.get("url"): out.append(f"    - <{s['url']}>")
             if e.get("code"):
-                c = e["code"]; out.append("\n    ```python\n" + "\n".join("    " + l for l in (c.get("source") or "").splitlines()[:60]) + "\n    ```\n")
-                if c.get("error"): out.append(f"    - Error: `{c['error'].strip().splitlines()[-1][:200]}`")
+                c = e["code"]; fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", c.get("source") or "")), default=0))
+                out.append(f"\n    {fence}python\n" + "\n".join("    " + l for l in (c.get("source") or "").splitlines()[:60]) + f"\n    {fence}\n")
+                if c.get("error"): out.append(f"    - Error: {line(c['error'].strip().splitlines()[-1][:200])}")
         write_atomic(self.root / "trails" / slug / "trail.md", "\n".join(out) + "\n")
+
+
+def line(s: str) -> str:
+    """Words from books and web pages, as one harmless line: some Markdown apps run code found in notes."""
+    return re.sub(r"([`<\[\]$%|\\])", r"\\\1", " ".join((s or "").split()))
+
+
+def joined(ranges: list[list[int]]) -> list[list[int]]:
+    out: list[list[int]] = []
+    for a, b in sorted(ranges):
+        if out and a <= out[-1][1] + 1: out[-1][1] = max(out[-1][1], b)
+        else: out.append([a, b])
+    return out
 
 
 def clock(sec: float) -> str:

@@ -7,6 +7,9 @@ import { originPattern, siteIsOn, toggled } from "./sites";
 import type { PageInfo, Probe, Rect, VideoData, WebData } from "./types";
 import { clock, hostOf, looksLikePlayer, urlAtTime, youtubeId } from "./url";
 
+// The token is kept here. Scripts that live inside web pages have no business reading it.
+void (api.storage.local as any).setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch?.(() => {});
+
 const queue = new Queue();
 const SCRIPT_ID = "peira-sites";
 const ALARM = "peira-drain";
